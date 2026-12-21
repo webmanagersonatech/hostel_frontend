@@ -16,7 +16,7 @@ export interface Block {
   status: "active" | "inactive";
 }
 
-// Paginated list for the Blocks page (same shape as the CRM lists: { blocks: { docs, totalDocs } })
+// Paginated list for the Blocks page (paginated list: { blocks: { docs, totalDocs } })
 export async function getAllBlocks(params: { page?: number; search?: string; status?: string; limit?: number }) {
   try {
     return (await api.get(`${HOSTEL}/blocks`, { params })).data;

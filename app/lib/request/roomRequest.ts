@@ -60,7 +60,7 @@ export async function listRoomsPage(params: Record<string, string | number>): Pr
 
 export interface FloorMapBed {
   bedNo: number;
-  occupant: { kind: "student" | "staff" | "guest"; id: string; name: string; details?: Record<string, string> } | null;
+  occupant: { kind: "student" | "staff" | "guest"; id: string; name: string; details?: Record<string, string>; allocationId?: string } | null;
 }
 export interface FloorMapRoom extends Room {
   beds: FloorMapBed[];

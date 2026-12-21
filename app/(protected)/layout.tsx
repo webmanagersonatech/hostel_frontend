@@ -67,8 +67,7 @@ export default function DashboardLayout({
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-         user={user}
-        role={user?.role}
+        user={user}
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((c) => !c)}
       />

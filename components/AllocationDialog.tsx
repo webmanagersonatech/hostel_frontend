@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import Modal from "./Modal";
 import DialogActions from "./DialogActions";
-import { allocateBed, transferBed, vacateBed, type Allocation } from "@/app/lib/request/allocationRequest";
+import { allocateBed, transferBed, vacateBed, vacateCheck, type Allocation, type VacateFee } from "@/app/lib/request/allocationRequest";
 import type { Room } from "@/app/lib/request/roomRequest";
 import type { Student } from "@/app/lib/request/studentRequest";
 
@@ -78,6 +78,7 @@ export default function AllocationDialog({
   const [roomId, setRoomId] = useState("");
   const [bedNo, setBedNo] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
 
   useEffect(() => {
     if (mode) {
@@ -85,6 +86,7 @@ export default function AllocationDialog({
       setBlockId("");
       setRoomId("");
       setBedNo(1);
+      setReason("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -132,6 +134,27 @@ export default function AllocationDialog({
       ? "Showing boys' and mixed blocks."
       : "Gender isn't set for this student, so every block is shown. Set it on the Students page.";
 
+  // Vacate: fee status of the student's current year, checked when the dialog opens.
+  const [fee, setFee] = useState<VacateFee | null>(null);
+  const [feeLoading, setFeeLoading] = useState(false);
+  const [forceVacate, setForceVacate] = useState(false);
+  const vacateId = mode?.kind === "vacate" ? mode.alloc.id : "";
+  useEffect(() => {
+    setFee(null);
+    setForceVacate(false);
+    if (!vacateId) return;
+    let stale = false;
+    setFeeLoading(true);
+    vacateCheck(vacateId)
+      .then((f) => !stale && setFee(f))
+      .catch((e) => !stale && toast.error(e.message))
+      .finally(() => !stale && setFeeLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [vacateId]);
+  const feesPending = !!fee && fee.balance > 0;
+
   async function submit() {
     if (!mode) return;
     if (mode.kind !== "vacate" && !blockId) return toast.error("Choose a block.");
@@ -141,9 +164,9 @@ export default function AllocationDialog({
     try {
       if (mode.kind === "allocate") await allocateBed(studentId, roomId, bedNo);
       if (mode.kind === "transfer") await transferBed(mode.alloc.id, roomId, bedNo);
-      if (mode.kind === "vacate") await vacateBed(mode.alloc.id);
+      if (mode.kind === "vacate") await vacateBed(mode.alloc.id, reason, forceVacate);
       toast.success(
-        mode.kind === "allocate" ? "Bed allocated." : mode.kind === "transfer" ? "Student transferred." : "Bed vacated."
+        mode.kind === "allocate" ? "Bed allocated." : mode.kind === "transfer" ? "Student transferred." : "Bed vacated. The student is now inactive."
       );
       onClose();
       onDone();
@@ -160,10 +183,46 @@ export default function AllocationDialog({
   return (
     <Modal open={!!mode} onClose={onClose} title={title} maxWidth="lg">
       {mode?.kind === "vacate" ? (
-        <p className="text-sm text-gray-600 dark:text-gray-300">
-          Vacate Bed {mode.alloc.bedNo} in {roomLabel(mode.alloc.roomId)} for <b>{sName(mode.alloc.studentId)}</b>? The bed
-          becomes available straight away.
-        </p>
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            Vacate Bed {mode.alloc.bedNo} in {roomLabel(mode.alloc.roomId)} for <b>{sName(mode.alloc.studentId)}</b>? The bed
+            becomes available straight away.
+          </p>
+          <p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800">
+            The student will be made <b>inactive</b> and will no longer be able to log in to the hostel portal. You can find them under
+            Students → Vacated.
+          </p>
+          {feeLoading && <p className="text-sm text-gray-500">Checking fees...</p>}
+          {fee && !feesPending && (
+            <p className="rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-800">
+              {fee.hasFee
+                ? <>Fees for year {fee.year} are <b>fully paid</b> (₹{fee.paid.toLocaleString("en-IN")} of ₹{fee.total.toLocaleString("en-IN")}).</>
+                : <>No fee is set for this student&apos;s current year, so nothing is pending.</>}
+            </p>
+          )}
+          {fee && feesPending && (
+            <div className="rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-800 space-y-2">
+              <p>
+                <b>Fees pending</b> for year {fee.year}: paid ₹{fee.paid.toLocaleString("en-IN")} of ₹{fee.total.toLocaleString("en-IN")},
+                balance <b>₹{fee.balance.toLocaleString("en-IN")}</b>. Collect it from the Payments page first.
+              </p>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={forceVacate} onChange={(e) => setForceVacate(e.target.checked)} />
+                Vacate anyway, with the balance unpaid
+              </label>
+            </div>
+          )}
+          <Field label="Reason (optional)">
+            <textarea
+              className={inputClass}
+              rows={3}
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Course completed, left the hostel, discontinued..."
+            />
+          </Field>
+        </div>
       ) : (
         <div className="space-y-4">
           {mode?.kind === "allocate" ? (
@@ -260,7 +319,7 @@ export default function AllocationDialog({
           )}
         </div>
       )}
-      <DialogActions onCancel={onClose} onConfirm={submit} confirmLabel={title} loading={busy} danger={mode?.kind === "vacate"} />
+      <DialogActions onCancel={onClose} onConfirm={submit} confirmLabel={title} loading={busy} danger={mode?.kind === "vacate"} disabled={mode?.kind === "vacate" && (feeLoading || (feesPending && !forceVacate))} />
     </Modal>
   );
 }

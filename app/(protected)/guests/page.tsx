@@ -12,6 +12,7 @@ import { listActiveHostels, type HostelOption } from "@/app/lib/request/hostelRe
 import { useUser, seesAllHostels } from "@/app/lib/auth";
 import { occupantsOf, KIND_STYLE } from "@/app/lib/beds";
 import { fmtDate, fmtTime, paginate } from "@/app/lib/helpers";
+import ExportModal from "@/components/ExportModal";
 import { DataTable, type Column } from "@/components/Tablecomponents";
 import GuestFormDialog, { type PersonKind } from "@/components/GuestFormDialog";
 import GuestLinkDialog from "@/components/GuestLinkDialog";
@@ -62,6 +63,9 @@ export default function GuestsPage() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [tab, setTab] = useState<Tab>("current");
   const [searchTerm, setSearchTerm] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -142,6 +146,11 @@ export default function GuestsPage() {
       if (typeFilter !== "all" && r.kind !== typeFilter) return false;
       if (tab === "current" && r.gone) return false;
       if (tab === "staying" && !r.inBed) return false;
+      // Start / end date on the day the guest arrived or the staff member joined (India time).
+      if (startDate || endDate) {
+        const day = r.since ? new Date(r.since).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "";
+        if (!day || (startDate && day < startDate) || (endDate && day > endDate)) return false;
+      }
       const q = searchTerm.trim().toLowerCase();
       return !q || `${r.name} ${r.phone} ${r.details} ${r.roomLabel}`.toLowerCase().includes(q);
     })
@@ -282,6 +291,22 @@ export default function GuestsPage() {
           className="ml-auto px-4 py-2.5 text-sm border border-gray-200 rounded-lg bg-white min-w-[260px]"
         />
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">From
+          <input type="date" value={startDate} max={endDate || undefined} onChange={(e) => { setStartDate(e.target.value); setCurrentPage(1); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">To
+          <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => { setEndDate(e.target.value); setCurrentPage(1); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+      </div>
+        <button
+          onClick={() => setExportOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg transition-all shadow-sm bg-gradient-to-b from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white whitespace-nowrap"
+        >
+          Export
+        </button>
+      </div>
       <Tabs
         tabs={[
           { id: "current", label: "Current" },
@@ -290,6 +315,23 @@ export default function GuestsPage() {
         ]}
         value={tab}
         onChange={(t) => { setTab(t); setCurrentPage(1); }}
+      />
+
+      <ExportModal
+        open={exportOpen}
+        title="Guest and staff register"
+        onClose={() => setExportOpen(false)}
+        data={list.map((r) => ({
+          Type: r.kind === "guest" ? "Guest" : "Staff",
+          Name: r.name,
+          Phone: r.phone,
+          Gender: r.gender,
+          Details: r.details,
+          Room: r.roomLabel ? `${r.roomLabel}${r.bedNo ? ` / bed ${r.bedNo}` : ""}` : "",
+          Since: r.since ? fmtDate(r.since) : "",
+          Until: r.until ? fmtDate(r.until) : "",
+          Status: r.gone ? (r.kind === "guest" ? "Vacated" : "Inactive") : r.inBed ? "Staying" : "Not in a room",
+        }))}
       />
 
       {error && <ErrorBox message={error} onRetry={fetchAll} />}

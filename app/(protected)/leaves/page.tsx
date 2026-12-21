@@ -2,10 +2,11 @@
 import { usePerm } from "@/app/lib/auth";
 
 import { useState, useEffect } from "react";
-import { Check, PlaneTakeoff, Plus, X } from "lucide-react";
+import { Check, FileDown, PlaneTakeoff, Plus, X } from "lucide-react";
 import { listStudents, type Student } from "@/app/lib/request/studentRequest";
 import { listLeaves, type Leave } from "@/app/lib/request/leaveRequest";
 import { fmtDate, paginate } from "@/app/lib/helpers";
+import ExportModal from "@/components/ExportModal";
 import { DataTable, type Column } from "@/components/Tablecomponents";
 import LeaveRequestDialog from "@/components/LeaveRequestDialog";
 import LeaveDecisionDialog, { type LeaveDecision } from "@/components/LeaveDecisionDialog";
@@ -24,12 +25,15 @@ export default function LeavesPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [newOpen, setNewOpen] = useState(false);
   const [decide, setDecide] = useState<LeaveDecision>(null);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
 
   const fetchAll = async () => {
     setLoading(true);
     setError("");
     try {
-      const [s, l] = await Promise.all([listStudents(), listLeaves()]);
+      const [s, l] = await Promise.all([listStudents(), listLeaves({ ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) })]);
       setStudents(s);
       setLeaves(l);
     } catch (e: any) {
@@ -39,9 +43,12 @@ export default function LeavesPage() {
     }
   };
 
+  // Leaves whose days fall in the start..end dates (whole days, India time).
   useEffect(() => {
     fetchAll();
-  }, []);
+    setCurrentPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startDate, endDate]);
 
   const sName = (id: string) => students.find((s) => s.id === id)?.name ?? "Unknown";
   const list = leaves.filter((l) => tab === "all" || l.status === "pending");
@@ -82,6 +89,14 @@ export default function LeavesPage() {
     <div className="p-6 space-y-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
         <PageTitle icon={PlaneTakeoff} title="Leave Requests" subtitle="Review and approve student leave." />
+        <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setExportOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg transition-all shadow-sm bg-gradient-to-b from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white whitespace-nowrap"
+        >
+          <FileDown className="w-4 h-4" />
+          <span>Export</span>
+        </button>
         {perm.create && <button
           onClick={() => setNewOpen(true)}
           className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg transition-all shadow-sm bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white whitespace-nowrap"
@@ -89,6 +104,7 @@ export default function LeavesPage() {
           <Plus className="w-4 h-4" />
           <span>New request</span>
         </button>}
+        </div>
       </div>
 
       <Tabs
@@ -103,6 +119,15 @@ export default function LeavesPage() {
         }}
       />
 
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">From
+          <input type="date" value={startDate} max={endDate || undefined} onChange={(e) => { setStartDate(e.target.value); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">To
+          <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => { setEndDate(e.target.value); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+      </div>
+
       {error && <ErrorBox message={error} onRetry={fetchAll} />}
 
       <DataTable
@@ -113,6 +138,13 @@ export default function LeavesPage() {
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={setCurrentPage}
+      />
+
+      <ExportModal
+        open={exportOpen}
+        title="Leave requests"
+        onClose={() => setExportOpen(false)}
+        data={list.map((l) => ({ Student: sName(l.studentId), From: fmtDate(l.from), To: fmtDate(l.to), Reason: l.reason, Status: l.status, Note: l.remark || "" }))}
       />
 
       <LeaveRequestDialog open={newOpen} students={students} onClose={() => setNewOpen(false)} onDone={fetchAll} />

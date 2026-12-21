@@ -34,6 +34,8 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/staff": ["superadmin", "admin"],
   "/users": ["superadmin"],
   "/hostels": ["superadmin"],
+  "/colleges": ["superadmin"],
+  "/fee-approvals": ["superadmin"],
 };
 
 export function canAccess(role: Role | undefined, path: string): boolean {

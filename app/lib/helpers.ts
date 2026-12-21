@@ -60,3 +60,10 @@ export const normStudyYear = (v?: string | null): string => {
   const t = String(v ?? "").trim().toLowerCase().replace(/\s*year\s*$/, "").trim();
   return Object.keys(YEAR_WORDS).find((y) => YEAR_WORDS[y].includes(t)) ?? "";
 };
+
+/** Most years a program can have (the longest year of study the system knows). */
+export const MAX_STUDY_YEAR = 5;
+
+/** Years 1..duration of a program ("1".."4" for a 4-year course). 5 years when the duration is not known. */
+export const programYears = (durationYears?: number | null): string[] =>
+  Array.from({ length: Math.min(MAX_STUDY_YEAR, Math.max(1, Number(durationYears) || MAX_STUDY_YEAR)) }, (_, i) => String(i + 1));

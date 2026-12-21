@@ -81,6 +81,9 @@ export default function ReportsPage() {
     setBlockId("");
     setStatus("");
     setSearch("");
+    // each report starts with its own dates (period reports fill them in, the others start empty)
+    setFrom("");
+    setTo("");
     setPage(1);
   }
 

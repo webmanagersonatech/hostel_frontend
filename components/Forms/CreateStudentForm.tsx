@@ -24,6 +24,7 @@ import {
 import { useDebounce } from "@/app/lib/useDebounce";
 import CredentialsDialog from "@/components/CredentialsDialog";
 import { CategoryField, LevelField, LocationFields } from "./StudentFields";
+import { normStudyYear, programYears } from "@/app/lib/helpers";
 import FileUploadField from "./FileUploadField";
 
 type OptionType = { value: string; label: string };
@@ -75,6 +76,15 @@ const academicYearOptions: OptionType[] = (() => {
 const withCurrent = (opts: OptionType[], val: string): OptionType[] =>
   val && !opts.some((o) => o.value === val) ? [...opts, { value: val, label: val }] : opts;
 
+/** Year options up to the program's length. A value written another way ("II") that fits is kept so it still shows. */
+const withYearLimit = (opts: OptionType[], val: string, maxYear: number): OptionType[] => {
+  const base = opts.filter((o) => Number(o.value) <= maxYear);
+  const n = Number(normStudyYear(val));
+  return val && !base.some((o) => o.value === val) && (!n || n <= maxYear) ? [...base, { value: val, label: val }] : base;
+};
+
+const guardianRelationOptions: OptionType[] = ["Father", "Mother", "Brother", "Sister"].map((v) => ({ value: v, label: v }));
+
 const phoneRegex = /^[0-9+\-\s()]{7,20}$/;
 const emailRegex = /^\S+@\S+\.\S+$/;
 
@@ -115,6 +125,8 @@ const toBody = (f: Record<string, any>) => ({
   academicYear: f.academicYear.trim(),
   guardianName: f.guardianName.trim(),
   guardianPhone: f.guardianPhone.trim(),
+  guardianEmail: f.guardianEmail.trim(),
+  guardianRelation: f.guardianRelation,
   address: f.address.trim(),
   hostelReason: f.hostelReason.trim(),
   level: f.level,
@@ -145,6 +157,8 @@ export default function CreateStudentForm() {
     academicYear: "",
     guardianName: "",
     guardianPhone: "",
+    guardianEmail: "",
+    guardianRelation: "",
     address: "",
     hostelReason: "",
     level: "",
@@ -164,7 +178,7 @@ export default function CreateStudentForm() {
   const [programsLoading, setProgramsLoading] = useState(false);
   const [hostels, setHostels] = useState<HostelOption[]>([]);
 
-  // Mobile-number suggestions taken from the student applications of the chosen college/program
+  // Mobile-number suggestions: matching students found in the CRM database (read-only)
   const [matches, setMatches] = useState<ApplicationMatch[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [showMatches, setShowMatches] = useState(false);
@@ -185,8 +199,22 @@ export default function CreateStudentForm() {
     () => hostels.map((h) => ({ value: h.hostelId, label: h.name })),
     [hostels]
   );
-  // This college has no programs in the CRM, so the program is typed by hand.
+  // Years of study offered = years of the chosen program (medical 4, MBA 2 ...); 5 when the program is not in the list.
+  const programDuration = programs.find((p) => p.programId === form.programId)?.durationYears ?? null;
+  const maxYear = programYears(programDuration).length;
+  const yearOptions = withYearLimit(yearOfStudyOptions, form.year, maxYear);
+  // This college has no programs yet, so the program is typed by hand.
   const typedProgram = !!form.collegeId && !programsLoading && programs.length === 0;
+
+  // Switching to a shorter program (e.g. MBA, 2 years) clears a year it does not have.
+  useEffect(() => {
+    const n = Number(normStudyYear(form.year));
+    if (n > maxYear) {
+      setForm((prev) => ({ ...prev, year: "" }));
+      toast.info(`${form.program || "This program"} is a ${maxYear}-year program. Choose the year of study again.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxYear, form.year]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -199,7 +227,7 @@ export default function CreateStudentForm() {
     setForm((prev) => ({ ...prev, [name]: selected?.value ?? "" }));
   };
 
-  // Colleges (CRM institutions)
+  // Colleges (hostel database)
   useEffect(() => {
     listColleges()
       .then(setColleges)
@@ -231,11 +259,11 @@ export default function CreateStudentForm() {
       .catch((e) => toast.error(e.message));
   }, []);
 
-  // Type a mobile number -> suggest matching applications of this college / program
+  // Type a mobile number -> look the number up in the CRM database
   useEffect(() => {
-    // A number that was just filled from an application does not need a new search.
+    // A number that was just filled from a CRM student does not need a new search.
     if (form.applicationId) return;
-    if (!form.collegeId || phoneDigits.length < 4) {
+    if (phoneDigits.length < 4) {
       setMatches([]);
       setLookedUp(false);
       return;
@@ -243,8 +271,6 @@ export default function CreateStudentForm() {
     let cancelled = false;
     setMatchesLoading(true);
     lookupApplications({
-      instituteId: form.collegeId,
-      programId: form.programId || undefined,
       phone: phoneDigits,
       hostelId: form.hostelId || undefined,
     })
@@ -264,16 +290,18 @@ export default function CreateStudentForm() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phoneDigits, form.collegeId, form.programId, form.applicationId]);
+  }, [phoneDigits, form.applicationId]);
 
-  /** The user chose a suggestion: fill the form from that application. */
+  /** The user chose a suggestion: fill the form from that CRM student. */
   const applyMatch = (m: ApplicationMatch) => {
     if (m.alreadyAdded) return;
     setForm((prev) => {
       const keep = (cur: string, next: string) => (next && next.trim() ? next : cur);
       return {
         ...prev,
-        applicationId: m.applicationId,
+        applicationId: m.applicationId || m.crmStudentId,
+        collegeId: keep(prev.collegeId, m.instituteId),
+        college: keep(prev.college, m.college),
         name: keep(prev.name, m.name),
         phone: keep(prev.phone, m.phone),
         email: keep(prev.email, m.email),
@@ -286,6 +314,8 @@ export default function CreateStudentForm() {
         academicYear: keep(prev.academicYear, m.academicYear),
         guardianName: keep(prev.guardianName, m.guardianName),
         guardianPhone: keep(prev.guardianPhone, m.guardianPhone),
+        guardianEmail: keep(prev.guardianEmail, m.guardianEmail),
+        guardianRelation: keep(prev.guardianRelation, m.guardianRelation),
         address: keep(prev.address, m.address),
         hostelReason: keep(prev.hostelReason, m.hostelReason),
         level: keep(prev.level, m.level),
@@ -296,10 +326,14 @@ export default function CreateStudentForm() {
       };
     });
     setShowMatches(false);
-    toast.success("Details filled from the student application. Check them, then save.");
+    if (!m.instituteId && m.college) {
+      toast.info(`Details filled from the CRM. "${m.college}" is not in the hostel's college list: choose the college (or add it under Colleges).`);
+    } else {
+      toast.success("Details filled from the CRM student. Check them, then save.");
+    }
   };
 
-  /** Forget the chosen application (the user is typing a different number). */
+  /** Forget the chosen CRM student (the user is typing a different number). */
   const clearApplication = () => setForm((prev) => ({ ...prev, applicationId: "" }));
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -335,6 +369,9 @@ export default function CreateStudentForm() {
     if (!form.guardianPhone.trim()) return toast.error("Enter the guardian phone.");
     if (!phoneRegex.test(form.guardianPhone))
       return toast.error("Enter a valid guardian phone number.");
+    if (!form.guardianEmail.trim()) return toast.error("Enter the guardian email.");
+    if (!emailRegex.test(form.guardianEmail.trim())) return toast.error("Enter a valid guardian email address.");
+    if (!form.guardianRelation) return toast.error("Choose the guardian relationship.");
     // Address
     if (!form.country) return toast.error("Choose the country.");
     if (!form.state.trim()) return toast.error("Choose the state.");
@@ -440,7 +477,7 @@ export default function CreateStudentForm() {
                   className={inputClass}
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  This college has no programs in the CRM. Type it.
+                  This college has no programs yet. Type it (a super admin can add programs under Colleges).
                 </p>
               </>
             ) : (
@@ -470,7 +507,7 @@ export default function CreateStudentForm() {
             )}
           </div>
 
-          {/* Phone - suggests matching student applications */}
+          {/* Phone - looks the number up in the CRM database */}
           <div className="flex flex-col relative">
             <label className={labelClass}>
               Phone <span className="text-red-500">*</span>
@@ -480,7 +517,7 @@ export default function CreateStudentForm() {
                 type="tel"
                 name="phone"
                 autoComplete="off"
-                placeholder={form.collegeId ? "Type the mobile number" : "Choose the college first"}
+                placeholder="Type the mobile number"
                 value={form.phone}
                 onChange={(e) => {
                   if (form.applicationId) clearApplication();
@@ -502,29 +539,27 @@ export default function CreateStudentForm() {
 
             {form.applicationId ? (
               <p className="mt-1 text-xs text-green-700">
-                Filled from application {form.applicationId}. Change the number to pick another.
+                Filled from the CRM ({form.applicationId}). Change the number to pick another.
               </p>
-            ) : !form.collegeId ? (
-              <p className="mt-1 text-xs text-gray-500">Choose the college first.</p>
             ) : (
               <p className="mt-1 text-xs text-gray-500">
-                Type at least 4 digits to see matching applications.
+                Type at least 4 digits to find the student in the CRM and fill the form.
               </p>
             )}
 
-            {showMatches && !form.applicationId && form.collegeId && phoneDigits.length >= 4 && (
+            {showMatches && !form.applicationId && phoneDigits.length >= 4 && (
               <div className="absolute top-full left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded border border-[#3a4480] bg-white dark:bg-neutral-900 shadow-lg">
                 {matchesLoading && matches.length === 0 ? (
                   <p className="p-3 text-sm text-gray-500">Searching…</p>
                 ) : matches.length === 0 && lookedUp ? (
                   <p className="p-3 text-sm text-gray-500">
-                    No application found for this number. Fill the details by hand.
+                    No student found in the CRM for this number. Fill the details by hand.
                   </p>
                 ) : (
                   matches.map((m) => (
                     <button
                       type="button"
-                      key={m.applicationId}
+                      key={m.applicationId || m.crmStudentId}
                       disabled={m.alreadyAdded}
                       // onMouseDown runs before the input loses focus, so the click is not lost
                       onMouseDown={(e) => {
@@ -537,8 +572,11 @@ export default function CreateStudentForm() {
                         {m.name || "(no name)"} · {m.phone || "no phone"}
                       </span>
                       <span className="block text-xs text-gray-500">
-                        {[m.program, m.academicYear, m.applicationId].filter(Boolean).join(" · ")}
+                        {[m.college, m.program, m.academicYear, m.applicationId].filter(Boolean).join(" · ")}
                       </span>
+                      {!m.alreadyAdded && !m.instituteId && m.college && (
+                        <span className="block text-xs text-amber-600">College not in the hostel list yet</span>
+                      )}
                       {m.alreadyAdded && (
                         <span className="block text-xs text-red-600">Already on the hostel list</span>
                       )}
@@ -688,13 +726,16 @@ export default function CreateStudentForm() {
               Year of Study <span className="text-red-500">*</span>
             </label>
             <Select
-              options={withCurrent(yearOfStudyOptions, form.year)}
-              value={withCurrent(yearOfStudyOptions, form.year).find((o) => o.value === form.year) ?? null}
+              options={yearOptions}
+              value={yearOptions.find((o) => o.value === form.year) ?? null}
               onChange={(selected) => handleSelectChange("year", selected)}
               placeholder="Select year of study"
               isClearable
               styles={customSelectStyles}
             />
+            {programDuration ? (
+              <p className="mt-1 text-xs text-gray-500">{form.program} is a {programDuration}-year program.</p>
+            ) : null}
           </div>
 
           <div className="flex flex-col">
@@ -779,6 +820,34 @@ export default function CreateStudentForm() {
               value={form.guardianPhone}
               onChange={handleChange}
               className={inputClass}
+            />
+          </div>
+
+          <div className="flex flex-col">
+            <label className={labelClass}>
+              Guardian Email <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="email"
+              name="guardianEmail"
+              placeholder="Guardian Email"
+              value={form.guardianEmail}
+              onChange={handleChange}
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex flex-col">
+            <label className={labelClass}>
+              Guardian Relationship <span className="text-red-500">*</span>
+            </label>
+            <Select
+              options={guardianRelationOptions}
+              value={guardianRelationOptions.find((o) => o.value === form.guardianRelation) ?? null}
+              onChange={(selected) => handleSelectChange("guardianRelation", selected)}
+              placeholder="Select relationship"
+              isClearable
+              styles={customSelectStyles}
             />
           </div>
         </Section>

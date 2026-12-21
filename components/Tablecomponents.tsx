@@ -48,13 +48,13 @@ export function DataTable<T extends { _id?: string; id?: string }>({
         return date >= startOfDay && date <= endOfDay;
     };
     return (
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl shadow-soft border border-gray-200/70 dark:border-neutral-800 overflow-hidden">
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl shadow-[0_8px_24px_-12px_rgba(15,23,42,0.10)] border border-slate-200/70 dark:border-neutral-800 overflow-hidden">
             <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left min-w-[800px] border-collapse">
-                    <thead className="bg-slate-50 dark:bg-neutral-800/60 text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
+                    <thead className="bg-slate-50/80 dark:bg-neutral-800/60 text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
                         <tr>
                             {columns.map((col, i) => (
-                                <th key={i} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap">
+                                <th key={i} className="px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap">
                                     {col.header}
                                 </th>
                             ))}
@@ -96,12 +96,12 @@ export function DataTable<T extends { _id?: string; id?: string }>({
                                                     ? // Inactive lead
                                                     "bg-rose-50/60 hover:bg-rose-50 dark:bg-rose-900/10"
                                                     : // Default row
-                                                    "hover:bg-slate-50/80 dark:hover:bg-neutral-800/60"
+                                                    "hover:bg-blue-50/50 dark:hover:bg-neutral-800/60"
                                         }
   `}
                                 >
                                     {columns.map((col, colIdx) => (
-                                        <td key={colIdx} className="px-4 py-2.5 text-slate-700 dark:text-neutral-200 align-middle">
+                                        <td key={colIdx} className="px-4 py-3 text-slate-700 dark:text-neutral-200 align-middle">
                                             {col.render
                                                 ? col.render(row, idx)
                                                 : (row as any)[col.accessor as string]}

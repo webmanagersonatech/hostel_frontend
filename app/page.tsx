@@ -109,20 +109,20 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute inset-0 opacity-60 dark:opacity-15 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:22px_22px]" />
         <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
         <header className="relative flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-white">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
             <KeyRound className="h-5 w-5" strokeWidth={2.25} />
           </span>
           <span className="h-6 w-px bg-slate-300 dark:bg-slate-700" />
           <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
             HOSTEL MANAGEMENT SYSTEM
           </span>
-          <span className="ml-auto hidden sm:flex items-center gap-1.5  border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          <span className="ml-auto hidden sm:flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
             <ShieldCheck className="w-3.5 h-3.5" />
             Secure sign-in
           </span>
         </header>
 
-        <div className="relative w-full max-w-sm mx-auto py-10">
+        <div className="relative w-full max-w-md mx-auto my-10 rounded-3xl border border-slate-200/70 bg-white/90 p-7 sm:p-9 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
           <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
             Sign in to your workspace
           </h1>
@@ -147,7 +147,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/15"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/15"
                   placeholder="you@college.edu"
                   required
                 />
@@ -178,7 +178,7 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-11 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/15"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-11 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/15"
                   placeholder="Enter your password"
                   required
                 />
@@ -197,7 +197,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold py-2.5 flex items-center justify-center gap-2 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-600/30"
+              className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-600/25 disabled:opacity-60 text-white text-sm font-semibold py-3 flex items-center justify-center gap-2 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-600/30"
             >
               {loading && (
                 <svg

@@ -24,6 +24,8 @@ export interface Student {
   academicYear: string;
   guardianName: string;
   guardianPhone: string;
+  guardianEmail: string;
+  guardianRelation: string;
   address: string;
   hostelReason: string;
   level: "SCHOOL" | "DIPLOMA" | "UG" | "PG" | "PG_DIPLOMA" | "";
@@ -33,6 +35,9 @@ export interface Student {
   city: string;
   source: "crm" | "manual";
   status: "active" | "inactive";
+  /** Set when the bed was vacated (the student is then inactive). */
+  vacatedAt: string | null;
+  vacateReason: string;
   /** Current bed — empty / false when the student has not been allocated yet. */
   allocated: boolean;
   allocationId: string;
@@ -62,6 +67,8 @@ const fromStudent = (d: any): Student => ({
   academicYear: d.academicYear ?? "",
   guardianName: d.guardianName ?? "",
   guardianPhone: d.guardianPhone ?? "",
+  guardianEmail: d.guardianEmail ?? "",
+  guardianRelation: d.guardianRelation ?? "",
   address: d.address ?? "",
   hostelReason: d.hostelReason ?? "",
   level: d.level ?? "",
@@ -71,6 +78,8 @@ const fromStudent = (d: any): Student => ({
   city: d.city ?? "",
   source: d.source ?? "manual",
   status: d.status ?? "active",
+  vacatedAt: d.vacatedAt ?? null,
+  vacateReason: d.vacateReason ?? "",
   allocated: !!d.allocated,
   allocationId: d.allocationId ?? "",
   blockName: d.blockName ?? "",
@@ -98,12 +107,17 @@ export async function listStudents(params: {
   hostelId?: string;
   /** "yes" = has a bed, "no" = waiting for a bed. */
   allocated?: string;
-  // NEW: narrow by CRM institution (college) and course / academic year.
+  /** "yes" = only vacated students, "no" = hide vacated students. */
+  vacated?: string;
+  // NEW: narrow by institution (college) and course / academic year.
   instituteId?: string;
   programId?: string;
   academicYear?: string;
   /** Year of study: "1" .. "5". */
   year?: string;
+  /** Day the student was added, from / to (YYYY-MM-DD, whole days in India time). */
+  startDate?: string;
+  endDate?: string;
 }): Promise<StudentPage> {
   try {
     const query: Record<string, string | number> = {};
@@ -127,7 +141,7 @@ export async function listStudents(params: {
 
 const STUDENT_FIELDS = [
   "name", "dob", "gender", "phone", "email", "regNo", "college", "program",
-  "year", "academicYear", "guardianName", "guardianPhone", "address", "hostelReason", "level", "category", "country", "state", "city", "status",
+  "year", "academicYear", "guardianName", "guardianPhone", "guardianEmail", "guardianRelation", "address", "hostelReason", "level", "category", "country", "state", "city", "status",
 ];
 
 function toBody(b: Record<string, any>, isNew: boolean) {
@@ -168,5 +182,88 @@ export async function deleteStudent(id: string): Promise<void> {
     await api.delete(`${BASE}/${id}`);
   } catch (error: any) {
     throw requestError(error, "Could not remove the student.");
+  }
+}
+/** What the Bulk vacate dialog sends. At least an academic year or a year of study is required. */
+export interface BulkVacateInput {
+  hostelId?: string;
+  instituteId?: string;
+  academicYear?: string;
+  /** Year of study: "1" .. "5". */
+  year?: string;
+  reason?: string;
+  /** false (default): students who still owe fees for their current year are skipped. */
+  includeDues?: boolean;
+}
+
+export interface BulkVacateSummary {
+  /** Students matching the filters. */
+  count: number;
+  /** Fee for their current year fully paid. */
+  paidCount: number;
+  /** No fee structure set for their current year (nothing owed). */
+  noFeeCount: number;
+  /** Still owe fees for their current year. */
+  dueCount: number;
+  dueTotal: number;
+  dues: { id: string; name: string; studentCode: string; year: string; balance: number }[];
+  /** Bulk promote only: students whose program ends before the year they would move to. */
+  beyondCount?: number;
+  beyond?: { id: string; name: string; studentCode: string; program: string; duration: number }[];
+}
+
+/** Who matches and who still owes fees (nothing is changed). */
+export async function previewBulkVacate(input: BulkVacateInput): Promise<BulkVacateSummary> {
+  try {
+    return (await api.post(`${BASE}/bulk-vacate`, { ...input, preview: true })).data;
+  } catch (error: any) {
+    throw requestError(error, "Could not count the students.");
+  }
+}
+
+/** Vacates every matching student whose current-year fee is cleared (or all, with includeDues). */
+export async function bulkVacateStudents(input: BulkVacateInput): Promise<{ vacated: number; bedsFreed: number; skipped: number }> {
+  try {
+    const d = (await api.post(`${BASE}/bulk-vacate`, input)).data;
+    return { vacated: d.vacated ?? 0, bedsFreed: d.bedsFreed ?? 0, skipped: d.skipped ?? 0 };
+  } catch (error: any) {
+    throw requestError(error, "Could not vacate the students.");
+  }
+}
+
+/** What the Move to next year dialog sends. */
+export interface BulkPromoteInput {
+  hostelId?: string;
+  instituteId?: string;
+  /** Only students of this program (filter). */
+  programId?: string;
+  /** Only students of this academic year (filter). */
+  academicYear?: string;
+  /** Year of study to move FROM: "1" .. "5" (required). */
+  year: string;
+  /** Year of study to move TO (default: year + 1). */
+  toYear?: string;
+  /** New academic year to give them, e.g. "2026-27" (optional). */
+  toAcademicYear?: string;
+  /** false (default): students who still owe this year's fee stay where they are. */
+  includeDues?: boolean;
+}
+
+/** Who matches and who still owes this year's fee (nothing is changed). */
+export async function previewBulkPromote(input: BulkPromoteInput): Promise<BulkVacateSummary> {
+  try {
+    return (await api.post(`${BASE}/bulk-promote`, { ...input, preview: true })).data;
+  } catch (error: any) {
+    throw requestError(error, "Could not check the students.");
+  }
+}
+
+/** Moves every matching student whose fee is cleared (or all, with includeDues) to the next year. */
+export async function bulkPromoteStudents(input: BulkPromoteInput): Promise<{ promoted: number; skipped: number }> {
+  try {
+    const d = (await api.post(`${BASE}/bulk-promote`, input)).data;
+    return { promoted: d.promoted ?? 0, skipped: d.skipped ?? 0 };
+  } catch (error: any) {
+    throw requestError(error, "Could not move the students to the next year.");
   }
 }

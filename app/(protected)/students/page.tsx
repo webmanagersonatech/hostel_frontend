@@ -11,6 +11,9 @@ import {
   X,
   KeyRound,
   Wallet,
+  UserCheck,
+  LogOut,
+  ArrowUpCircle,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { resetStudentCredentials, type IssuedLogin } from "@/app/lib/request/studentRequest";
@@ -19,6 +22,7 @@ import StudentFeeStructureDialog from "@/components/StudentFeeStructureDialog";
 import {
   listStudents,
   deleteStudent,
+  updateStudent,
   type Student,
 } from "@/app/lib/request/studentListRequest";
 import {
@@ -27,8 +31,11 @@ import {
 } from "@/app/lib/request/hostelRequest";
 import {
   listColleges,
+  listProgramsOf,
   type College,
+  type ProgramOption,
 } from "@/app/lib/request/collegeRequest";
+import MultiSelect from "@/components/MultiSelect";
 import { useUser, seesAllHostels, usePerm, allowedYears } from "@/app/lib/auth";
 import {
   DataTable,
@@ -45,13 +52,26 @@ import ExportModal from "@/components/ExportModal";
 import ColumnCustomizeDialog from "@/components/ColumnCustomizeDialog";
 import RowActions from "@/components/RowActions";
 import StatusBadge from "@/components/StatusBadge";
+import Tabs from "@/components/Tabs";
+import { fmtDate } from "@/app/lib/helpers";
 import ErrorBox from "@/components/ErrorBox";
+import BulkVacateDialog from "@/components/BulkVacateDialog";
+import BulkPromoteDialog from "@/components/BulkPromoteDialog";
 
 const DEFAULT_PER_PAGE = 10;
 const PER_PAGE_OPTIONS = [10, 25, 50, 100];
 
 const selectCls =
   "w-full h-10 bg-white border border-gray-200 text-sm text-gray-700 rounded-lg px-3 focus:outline-none focus:ring-2 focus:ring-[#3a4480] focus:border-[#3a4480] transition cursor-pointer";
+
+/** 1 -> "1st Year", 2 -> "2nd Year" ... */
+const yearName = (y: number | string) => {
+  const n = Number(y);
+  return `${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} Year`;
+};
+
+/** The bulk dialogs take one value: use it when exactly one is ticked, otherwise "all". */
+const oneOrAll = (v: string[]) => (v.length === 1 ? v[0] : "all");
 
 const chipCls =
   "bg-gray-50 text-gray-700 border border-gray-200 px-2.5 py-1 rounded-full text-xs";
@@ -71,17 +91,17 @@ const fields: FieldDef<Student>[] = [
   },
  
   { key: "regNo", label: "Reg No", value: (s) => s.regNo },
-  { key: "dob", label: "Date of Birth", value: (s) => s.dob || "-" },
+  // { key: "dob", label: "Date of Birth", value: (s) => s.dob || "-" },
   { key: "gender", label: "Gender", value: (s) => s.gender },
   { key: "phone", label: "Phone", value: (s) => s.phone },
-  { key: "email", label: "Email", value: (s) => s.email },
+  // { key: "email", label: "Email", value: (s) => s.email },
 
   { key: "program", label: "Course", value: (s) => s.program },
   { key: "year", label: "Year", value: (s) => s.year },
-  { key: "level", label: "UG / PG", value: (s) => s.level || "-" },
-  { key: "category", label: "Category", value: (s) => s.category || "-" },
+  // { key: "level", label: "UG / PG", value: (s) => s.level || "-" },
+  // { key: "category", label: "Category", value: (s) => s.category || "-" },
   { key: "place", label: "City, State, Country", value: (s) => [s.city, s.state, s.country].filter(Boolean).join(", ") || "-" },
-  { key: "hostelName", label: "Hostel", value: (s) => s.hostelName },
+  // { key: "hostelName", label: "Hostel", value: (s) => s.hostelName },
   {
     key: "allocation",
     label: "Allocation",
@@ -110,11 +130,26 @@ const fields: FieldDef<Student>[] = [
   },
 ];
 
+/** Extra columns shown only on the Vacated tab. */
+const vacatedFields: FieldDef<Student>[] = [
+  { key: "vacatedAt", label: "Vacated on", value: (s) => (s.vacatedAt ? fmtDate(s.vacatedAt) : "-") },
+  { key: "vacateReason", label: "Reason", value: (s) => s.vacateReason || "-" },
+];
+
+type StudentTab = "current" | "vacated";
+
 export default function StudentsPage() {
   const user = useUser();
   const isSuper = seesAllHostels(user);
   const perm = usePerm("students");
   const [feeStudent, setFeeStudent] = useState<Student | null>(null);
+  const [tab, setTab] = useState<StudentTab>("current");
+  const [readmit, setReadmit] = useState<Student | null>(null);
+
+  // Open straight on the Vacated tab from the dashboard link (/students?tab=vacated).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "vacated") setTab("vacated");
+  }, []);
 
   const [students, setStudents] = useState<Student[]>([]);
   const [total, setTotal] = useState(0);
@@ -128,22 +163,29 @@ export default function StudentsPage() {
   const [genderFilter, setGenderFilter] = useState("all");
   const [hostelFilter, setHostelFilter] = useState("all");
   const [allocFilter, setAllocFilter] = useState("all");
-  const [yearFilter, setYearFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState<string[]>([]);
   // Only the study years this login is assigned (super admin: all five).
   const yearChoices = allowedYears(user).map(Number);
-  const [academicYearFilter, setAcademicYearFilter] = useState("all");
+  const [academicYearFilter, setAcademicYearFilter] = useState<string[]>([]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [academicYears, setAcademicYears] = useState<string[]>([]);
   const [hostels, setHostels] = useState<HostelOption[]>([]);
 
   const [limit, setLimit] = useState(DEFAULT_PER_PAGE);
   const [colleges, setColleges] = useState<College[]>([]);
-  const [collegeFilter, setCollegeFilter] = useState("all");
+  const [collegeFilter, setCollegeFilter] = useState<string[]>([]);
+  const [programs, setPrograms] = useState<ProgramOption[]>([]);
+  const [programFilter, setProgramFilter] = useState<string[]>([]);
 
   const [selected, setSelected] = useState<Student | null>(null);
   const [viewOpen, setViewOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [bulkVacateOpen, setBulkVacateOpen] = useState(false);
+  const [bulkPromoteOpen, setBulkPromoteOpen] = useState(false);
   const [logins, setLogins] = useState<IssuedLogin[]>([]);
 
   /** Makes a new password for the student and shows it once. */
@@ -158,9 +200,14 @@ export default function StudentsPage() {
   const [columnVisibility, setColumnVisibility] =
     useState(initialVisibility(fields));
 
-  const activeFields = isSuper
+  const baseFields = isSuper
     ? fields
     : fields.filter((f) => f.key !== "hostelName");
+  // Vacated tab: no allocation / status columns, plus vacated date and reason.
+  const activeFields =
+    tab === "vacated"
+      ? [...baseFields.filter((f) => f.key !== "allocation" && f.key !== "status"), ...vacatedFields]
+      : baseFields;
 
   /* ---------- debounce search ---------- */
   useEffect(() => {
@@ -181,31 +228,88 @@ export default function StudentsPage() {
       .catch(() => { });
   }, []);
 
+  // Programs of the chosen colleges (all colleges when none is chosen).
+  useEffect(() => {
+    let live = true;
+    listProgramsOf(collegeFilter)
+      .then((list) => {
+        if (!live) return;
+        setPrograms(list);
+        // drop a ticked program that is not in the chosen colleges any more
+        setProgramFilter((cur) => {
+          const next = cur.filter((id) => list.some((p) => p.programId === id));
+          return next.length === cur.length ? cur : next;
+        });
+      })
+      .catch(() => {
+        if (live) setPrograms([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [collegeFilter]);
+
+  const collegeName = (id: string) => colleges.find((c) => c.instituteId === id)?.name ?? "";
+  const programOptions = programs.map((p) => ({
+    value: p.programId,
+    // several colleges can have a program with the same name: show the college then
+    label: collegeFilter.length === 1 ? p.name : `${p.name}${collegeName(p.instituteId) ? ` · ${collegeName(p.instituteId)}` : ""}`,
+  }));
+
   /* ---------- fetch students ---------- */
+  /** Every filter on the page (without paging), so the list and the export always match. */
+  const filterParams = () => ({
+    search,
+    status: tab === "vacated" ? undefined : statusFilter,
+    vacated: tab === "vacated" ? "yes" : "no",
+    gender: genderFilter,
+    allocated: allocFilter,
+    // several values go as one comma-separated list
+    year: yearFilter.length ? yearFilter.join(",") : undefined,
+    academicYear: academicYearFilter.length ? academicYearFilter.join(",") : undefined,
+    hostelId: isSuper ? hostelFilter : undefined,
+    instituteId: collegeFilter.length ? collegeFilter.join(",") : undefined,
+    programId: programFilter.length ? programFilter.join(",") : undefined,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
+  });
+
+  const [exportRows, setExportRows] = useState<Student[]>([]);
+  /** Export = every student that matches the filters, from ALL pages (not only the page on screen). */
+  const openExport = async () => {
+    setExporting(true);
+    try {
+      const all: Student[] = [];
+      let page = 1;
+      let pages = 1;
+      do {
+        const r = await listStudents({ ...filterParams(), page, limit: 200 });
+        all.push(...r.docs);
+        pages = r.totalPages;
+        page += 1;
+      } while (page <= pages);
+      setExportRows(all);
+      setExportOpen(true);
+    } catch (e: any) {
+      toast.error(e.message || "Could not prepare the export.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const fetchStudents = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     setError("");
     try {
-      const res = await listStudents({
-        page: currentPage,
-        limit,
-        search,
-        status: statusFilter,
-        gender: genderFilter,
-        allocated: allocFilter,
-        year: yearFilter !== "all" ? yearFilter : undefined,
-        academicYear: academicYearFilter !== "all" ? academicYearFilter : undefined,
-        hostelId: isSuper ? hostelFilter : undefined,
-        instituteId: collegeFilter !== "all" ? collegeFilter : undefined,
-      });
+      const res = await listStudents({ ...filterParams(), page: currentPage, limit });
       setStudents(res.docs);
       setTotal(res.totalDocs);
       setTotalPages(res.totalPages);
       setAcademicYears(res.academicYears ?? []);
       // a stored choice that is no longer available (hostel / college changed) is reset
-      if (academicYearFilter !== "all" && res.academicYears && !res.academicYears.includes(academicYearFilter)) {
-        setAcademicYearFilter("all");
+      if (res.academicYears && academicYearFilter.some((a) => !res.academicYears!.includes(a))) {
+        setAcademicYearFilter((cur) => cur.filter((a) => res.academicYears!.includes(a)));
       }
     } catch (e: any) {
       setError(e.message || "Failed to fetch students.");
@@ -225,6 +329,10 @@ export default function StudentsPage() {
     isSuper,
     limit,
     collegeFilter,
+    programFilter,
+    tab,
+    startDate,
+    endDate,
   ]);
 
   useEffect(() => {
@@ -250,6 +358,22 @@ export default function StudentsPage() {
     }
   };
 
+  /* ---------- re-admit a vacated student (makes them active again, login works again) ---------- */
+  const confirmReadmit = async () => {
+    if (!readmit) return;
+    const loadingId = toast.loading("Re-admitting student...");
+    try {
+      await updateStudent(readmit.id, { status: "active" });
+      toast.success("Student is active again. They can log in and be given a bed.");
+      await fetchStudents();
+    } catch (e: any) {
+      toast.error(e.message || "Something went wrong. Please try again");
+    } finally {
+      toast.dismiss(loadingId);
+      setReadmit(null);
+    }
+  };
+
   /* ---------- table columns ---------- */
   const columns = [
     ...toColumns(activeFields, columnVisibility),
@@ -269,7 +393,16 @@ export default function StudentsPage() {
                   <Wallet className="w-4 h-4" />
                 </button>
               )}
-              {perm.edit && <button
+              {tab === "vacated" && perm.edit && (
+                <button
+                  title="Re-admit (make active again)"
+                  onClick={() => setReadmit(s)}
+                  className="icon-btn icon-btn-edit"
+                >
+                  <UserCheck className="w-4 h-4" />
+                </button>
+              )}
+              {tab === "current" && perm.edit && <button
               title={s.username ? `Reset login (${s.username})` : "Create login"}
               onClick={() => resetLogin(s)}
               className="icon-btn icon-btn-edit"
@@ -308,22 +441,28 @@ export default function StudentsPage() {
   const hasActiveFilters =
     !!search ||
     (isSuper && hostelFilter !== "all") ||
-    collegeFilter !== "all" ||
+    collegeFilter.length > 0 ||
+    programFilter.length > 0 ||
     genderFilter !== "all" ||
     allocFilter !== "all" ||
-    yearFilter !== "all" ||
-    academicYearFilter !== "all" ||
+    yearFilter.length > 0 ||
+    academicYearFilter.length > 0 ||
+    !!startDate ||
+    !!endDate ||
     statusFilter !== "all";
 
   const clearFilters = () => {
     setSearchTerm("");
     setSearch("");
     setHostelFilter("all");
-    setCollegeFilter("all");
+    setCollegeFilter([]);
+    setProgramFilter([]);
     setGenderFilter("all");
     setAllocFilter("all");
-    setYearFilter("all");
-    setAcademicYearFilter("all");
+    setYearFilter([]);
+    setAcademicYearFilter([]);
+    setStartDate("");
+    setEndDate("");
     setStatusFilter("all");
     setCurrentPage(1);
   };
@@ -340,7 +479,9 @@ export default function StudentsPage() {
           <div>
             <h1 className="text-2xl font-semibold leading-tight">Students</h1>
             <p className="text-sm text-gray-500">
-              {isSuper ? "Students of all hostels." : "Students of your hostel."}
+              {tab === "vacated"
+                ? "Students who vacated their bed. They are inactive and cannot log in."
+                : isSuper ? "Students of all hostels." : "Students of your hostel."}
             </p>
           </div>
         </div>
@@ -356,6 +497,28 @@ export default function StudentsPage() {
             <span className="hidden sm:inline">Customize Columns</span>
           </button>
 
+          {perm.edit && tab === "current" && (
+            <button
+              type="button"
+              onClick={() => setBulkPromoteOpen(true)}
+              className="flex items-center justify-center gap-1.5 h-10 bg-indigo-600 hover:bg-indigo-700 text-white px-4 text-sm font-medium rounded-lg transition"
+            >
+              <ArrowUpCircle className="w-4 h-4" />
+              <span className="hidden sm:inline">Next Year</span>
+            </button>
+          )}
+
+          {perm.edit && tab === "current" && (
+            <button
+              type="button"
+              onClick={() => setBulkVacateOpen(true)}
+              className="flex items-center justify-center gap-1.5 h-10 bg-red-600 hover:bg-red-700 text-white px-4 text-sm font-medium rounded-lg transition"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Bulk Vacate</span>
+            </button>
+          )}
+
           {perm.create && <Link
             href="/students/addstudent"
             className="flex items-center justify-center gap-1.5 h-10 bg-green-700 hover:bg-green-800 text-white px-4 text-sm font-medium rounded-lg transition"
@@ -366,14 +529,29 @@ export default function StudentsPage() {
 
           {perm.download && <button
             type="button"
-            onClick={() => setExportOpen(true)}
+            onClick={openExport}
+            disabled={exporting}
             className="flex items-center justify-center gap-1.5 h-10 bg-green-700 hover:bg-green-800 text-white px-4 text-sm font-medium rounded-lg transition"
           >
             <FileDown className="w-4 h-4" />
-            <span className="hidden sm:inline">Export</span>
+            <span className="hidden sm:inline">{exporting ? "Preparing..." : "Export"}</span>
           </button>}
         </div>
       </div>
+
+      <Tabs
+        tabs={[
+          { id: "current", label: "Current students" },
+          { id: "vacated", label: "Vacated students" },
+        ]}
+        value={tab}
+        onChange={(t) => {
+          setTab(t);
+          setCurrentPage(1);
+          setStatusFilter("all");
+          setAllocFilter("all");
+        }}
+      />
 
       {/* ================= SEARCH & FILTERS ================= */}
       <div className="w-full bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-4">
@@ -410,7 +588,7 @@ export default function StudentsPage() {
         </div>
 
         {/* Filters grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-3">
           {isSuper && (
             <select
               value={hostelFilter}
@@ -426,18 +604,21 @@ export default function StudentsPage() {
             </select>
           )}
 
-          <select
+          <MultiSelect
+            ariaLabel="Colleges"
+            placeholder="All Colleges"
+            options={colleges.map((c) => ({ value: c.instituteId, label: c.name }))}
             value={collegeFilter}
-            onChange={(e) => resetPage(setCollegeFilter)(e.target.value)}
-            className={selectCls}
-          >
-            <option value="all">All Colleges</option>
-            {colleges.map((c) => (
-              <option key={c.instituteId} value={c.instituteId}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={resetPage(setCollegeFilter)}
+          />
+
+          <MultiSelect
+            ariaLabel="Programs"
+            placeholder="All Programs"
+            options={programOptions}
+            value={programFilter}
+            onChange={resetPage(setProgramFilter)}
+          />
 
           <select
             value={genderFilter}
@@ -449,34 +630,24 @@ export default function StudentsPage() {
             <option value="Female">Female</option>
           </select>
 
-          <select
+          <MultiSelect
+            ariaLabel="Years"
+            placeholder="All Years"
+            searchFrom={99}
+            options={yearChoices.map((y) => ({ value: String(y), label: yearName(y) }))}
             value={yearFilter}
-            onChange={(e) => resetPage(setYearFilter)(e.target.value)}
-            className={selectCls}
-          >
-            <option value="all">All Years</option>
-            {yearChoices.map((y) => (
-              <option key={y} value={String(y)}>
-                {y === 1 ? "1st" : y === 2 ? "2nd" : y === 3 ? "3rd" : `${y}th`} Year
-              </option>
-            ))}
-          </select>
+            onChange={resetPage(setYearFilter)}
+          />
 
-          <select
+          <MultiSelect
+            ariaLabel="Academic years"
+            placeholder="All Academic Years"
+            options={academicYears.map((ay) => ({ value: ay, label: ay }))}
             value={academicYearFilter}
-            onChange={(e) => resetPage(setAcademicYearFilter)(e.target.value)}
-            className={selectCls}
-            aria-label="Academic year"
-          >
-            <option value="all">All Academic Years</option>
-            {academicYears.map((ay) => (
-              <option key={ay} value={ay}>
-                {ay}
-              </option>
-            ))}
-          </select>
+            onChange={resetPage(setAcademicYearFilter)}
+          />
 
-          <select
+          {tab === "current" && <select
             value={allocFilter}
             onChange={(e) => resetPage(setAllocFilter)(e.target.value)}
             className={selectCls}
@@ -484,9 +655,9 @@ export default function StudentsPage() {
             <option value="all">All Allocations</option>
             <option value="yes">Allocated</option>
             <option value="no">Not allocated</option>
-          </select>
+          </select>}
 
-          <select
+          {tab === "current" && <select
             value={statusFilter}
             onChange={(e) => resetPage(setStatusFilter)(e.target.value)}
             className={selectCls}
@@ -494,10 +665,17 @@ export default function StudentsPage() {
             <option value="all">All Status</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
-          </select>
+          </select>}
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">From
+          <input type="date" value={startDate} max={endDate || undefined} onChange={(e) => { setStartDate(e.target.value); setCurrentPage(1); }} className="h-10 w-full px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">To
+          <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => { setEndDate(e.target.value); setCurrentPage(1); }} className="h-10 w-full px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
         </div>
 
-        {/* Active filters summary */}
+     
+
         {hasActiveFilters && (
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100">
             {search && (
@@ -512,10 +690,19 @@ export default function StudentsPage() {
               </span>
             )}
 
-            {collegeFilter !== "all" && (
+            {collegeFilter.length > 0 && (
               <span className={chipCls}>
-                College:{" "}
-                {colleges.find((c) => c.instituteId === collegeFilter)?.name}
+                College: {collegeFilter.map(collegeName).filter(Boolean).join(", ")}
+              </span>
+            )}
+
+            {programFilter.length > 0 && (
+              <span className={chipCls}>
+                Program:{" "}
+                {programFilter
+                  .map((id) => programs.find((p) => p.programId === id)?.name)
+                  .filter(Boolean)
+                  .join(", ")}
               </span>
             )}
 
@@ -523,12 +710,18 @@ export default function StudentsPage() {
               <span className={chipCls}>Gender: {genderFilter}</span>
             )}
 
-            {yearFilter !== "all" && (
-              <span className={chipCls}>Year: {yearFilter}</span>
+            {yearFilter.length > 0 && (
+              <span className={chipCls}>
+                Year: {[...yearFilter].sort().map(yearName).join(", ")}
+              </span>
             )}
 
-            {academicYearFilter !== "all" && (
-              <span className={chipCls}>Academic year: {academicYearFilter}</span>
+            {academicYearFilter.length > 0 && (
+              <span className={chipCls}>Academic year: {academicYearFilter.join(", ")}</span>
+            )}
+
+            {(startDate || endDate) && (
+              <span className={chipCls}>Added: {startDate ? fmtDate(startDate) : "…"} to {endDate ? fmtDate(endDate) : "…"}</span>
             )}
 
             {allocFilter !== "all" && (
@@ -603,10 +796,13 @@ export default function StudentsPage() {
                 : "Not allocated",
             guardianName: selected.guardianName,
             guardianPhone: selected.guardianPhone,
+            guardianEmail: selected.guardianEmail || "-",
+            guardianRelation: selected.guardianRelation || "-",
             address: selected.address,
             hostelReason: selected.hostelReason,
             source: selected.source,
             status: selected.status,
+            ...(selected.vacatedAt ? { vacatedOn: fmtDate(selected.vacatedAt), vacateReason: selected.vacateReason || "-" } : {}),
           }
         }
         onClose={() => setViewOpen(false)}
@@ -623,6 +819,30 @@ export default function StudentsPage() {
         onClose={() => setCustomizeOpen(false)}
       />
 
+      <BulkPromoteDialog
+        open={bulkPromoteOpen}
+        onClose={() => setBulkPromoteOpen(false)}
+        onDone={() => { setCurrentPage(1); fetchStudents(); }}
+        isSuper={isSuper}
+        hostels={hostels}
+        colleges={colleges}
+        academicYears={academicYears}
+        yearChoices={yearChoices}
+        initial={{ hostelId: hostelFilter, instituteId: oneOrAll(collegeFilter), academicYear: oneOrAll(academicYearFilter), year: oneOrAll(yearFilter) }}
+      />
+
+      <BulkVacateDialog
+        open={bulkVacateOpen}
+        onClose={() => setBulkVacateOpen(false)}
+        onDone={() => { setCurrentPage(1); fetchStudents(); }}
+        isSuper={isSuper}
+        hostels={hostels}
+        colleges={colleges}
+        academicYears={academicYears}
+        yearChoices={yearChoices}
+        initial={{ hostelId: hostelFilter, instituteId: oneOrAll(collegeFilter), academicYear: oneOrAll(academicYearFilter), year: oneOrAll(yearFilter) }}
+      />
+
       <ConfirmDialog
         open={confirmOpen}
         title="Remove Student"
@@ -631,11 +851,19 @@ export default function StudentsPage() {
         onCancel={() => setConfirmOpen(false)}
       />
 
+      <ConfirmDialog
+        open={!!readmit}
+        title="Re-admit Student"
+        message={`Make "${readmit?.name}" active again? They will be able to log in, and you can give them a bed from Allocation.`}
+        onConfirm={confirmReadmit}
+        onCancel={() => setReadmit(null)}
+      />
+
       <ExportModal
         open={exportOpen}
         title="Students"
         onClose={() => setExportOpen(false)}
-        data={toExportRows(students, activeFields, columnVisibility)}
+        data={toExportRows(exportRows, activeFields, columnVisibility)}
       />
     </div>
   );

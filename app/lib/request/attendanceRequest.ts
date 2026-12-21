@@ -23,7 +23,11 @@ export interface AttendanceRecord {
   status: AttendanceMark;
   markedByName?: string;
   /** true = the student is on APPROVED leave that day, so it is "leave" and cannot be changed. */
+  auto?: boolean;
   locked?: boolean;
+  /** true = this session is closed for this student. */
+  closed?: boolean;
+  closedByName?: string;
 }
 
 /** A student whose leave is approved for the chosen day. */
@@ -62,5 +66,26 @@ export async function saveAttendance(
     return { saved: data?.saved ?? 0, lockedOnLeave: data?.lockedOnLeave ?? 0 };
   } catch (error: any) {
     throw requestError(error, "Could not save attendance.");
+  }
+}
+
+/** Close a session. Students with no mark are saved as absent. */
+export async function closeAttendance(
+  date: string,
+  session: AttendanceSession,
+  studentIds: string[]
+): Promise<{ present: number; absent: number; leave: number }> {
+  try {
+    return (await api.post(`${HOSTEL}/attendance/close`, { date, session, studentIds })).data;
+  } catch (error: any) {
+    throw requestError(error, "Could not close attendance.");
+  }
+}
+
+export async function reopenAttendance(date: string, session: AttendanceSession, studentIds: string[]): Promise<void> {
+  try {
+    await api.post(`${HOSTEL}/attendance/reopen`, { date, session, studentIds });
+  } catch (error: any) {
+    throw requestError(error, "Could not reopen attendance.");
   }
 }

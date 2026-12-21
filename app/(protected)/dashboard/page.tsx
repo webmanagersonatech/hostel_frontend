@@ -6,8 +6,9 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import {
-  BedDouble, Building2, CalendarClock, ChevronRight, ClipboardCheck, DoorOpen, IndianRupee, LayoutDashboard, RefreshCw, TrendingUp, UserX, Wallet,
+  BedDouble, Building2, CalendarClock, ChevronRight, ClipboardCheck, DoorOpen, GraduationCap, IndianRupee, LayoutDashboard, LogOut, RefreshCw, TrendingUp, UserX, Wallet,
 } from "lucide-react";
+import MultiSelect from "@/components/MultiSelect";
 import { getDashboard, type DashboardData, type PayMode } from "@/app/lib/request/dashboardRequest";
 import { listActiveHostels, type HostelOption } from "@/app/lib/request/hostelRequest";
 import { allowedYears, seesAllHostels, useUser } from "@/app/lib/auth";
@@ -84,12 +85,15 @@ function Kpi({ icon: Icon, label, value, note, href, tone = "text-blue-700 bg-bl
   icon: any; label: string; value: string | number; note: string; href: string; tone?: string;
 }) {
   return (
-    <Link href={href as any} className="card group flex items-center gap-4 p-4 transition hover:shadow-md">
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="h-5 w-5" /></span>
-      <span className="min-w-0">
-        <span className="block text-sm text-gray-500">{label}</span>
-        <span className="block text-2xl font-semibold leading-tight tabular-nums">{value}</span>
-        <span className="block truncate text-xs text-gray-500">{note}</span>
+    <Link href={href as any} className="card group flex flex-col p-5 transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-lg motion-reduce:hover:translate-y-0">
+      <span className="flex items-start justify-between gap-3">
+        <span className="text-sm font-medium text-slate-500">{label}</span>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="h-5 w-5" /></span>
+      </span>
+      <span className="mt-1 block text-[1.75rem] font-semibold leading-tight tracking-tight tabular-nums">{value}</span>
+      <span className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+        <span className="min-w-0 truncate" title={note}>{note}</span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600" />
       </span>
     </Link>
   );
@@ -118,7 +122,10 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hostelFilter, setHostelFilter] = useState("all");
-  const [yearFilter, setYearFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState<string[]>([]);
+  const [collegeFilter, setCollegeFilter] = useState<string[]>([]);
+  const [programFilter, setProgramFilter] = useState<string[]>([]);
+  const [academicFilter, setAcademicFilter] = useState<string[]>([]);
   const [hostels, setHostels] = useState<HostelOption[]>([]);
   const canPickHostel = seesAllHostels(user);
   const yearChoices = allowedYears(user);
@@ -127,15 +134,24 @@ export default function DashboardPage() {
     setLoading(true);
     setError("");
     try {
-      setD(await getDashboard({ hostelId: hostelFilter, year: yearFilter })); // the only data request this page makes
+      setD(await getDashboard({ hostelId: hostelFilter, years: yearFilter, instituteIds: collegeFilter, programIds: programFilter, academicYears: academicFilter })); // the only data request this page makes
     } catch (e: any) {
       setError(e.message || "Failed to load the dashboard.");
     } finally {
       setLoading(false);
     }
-  }, [hostelFilter, yearFilter]);
+  }, [hostelFilter, yearFilter, collegeFilter, programFilter, academicFilter]);
 
   useEffect(() => { load(); }, [load]);
+  // A ticked program that is not in the chosen colleges any more is un-ticked.
+  useEffect(() => {
+    if (!d) return;
+    const ok = d.filters.programs ?? [];
+    setProgramFilter((cur) => {
+      const next = cur.filter((id) => ok.some((p) => p.programId === id));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [d]);
   useEffect(() => {
     if (canPickHostel) listActiveHostels().then(setHostels).catch(() => setHostels([]));
   }, [canPickHostel]);
@@ -147,7 +163,18 @@ export default function DashboardPage() {
   const att = attendance?.today;
   const anything = access.occupancy || access.attendance || access.leaves || access.payments || access.students || access.staff || access.guests;
   const sessionName = att?.session ? att.session[0].toUpperCase() + att.session.slice(1) : "";
-  const yearNote = yearFilter !== "all" ? ` · ${studyYearLabel(yearFilter)}` : "";
+  const collegeLabel = (id: string) => {
+    const c = d.filters.colleges.find((x) => x.instituteId === id);
+    return c?.shortName || c?.name || "College";
+  };
+  const programs = d.filters.programs ?? [];
+  const programLabel = (p: { name: string; instituteId: string }) =>
+    collegeFilter.length === 1 ? p.name : `${p.name} · ${collegeLabel(p.instituteId)}`;
+  const yearNote =
+    (yearFilter.length ? ` · ${[...yearFilter].sort().map(studyYearLabel).join(", ")}` : "") +
+    (collegeFilter.length ? ` · ${collegeFilter.map(collegeLabel).join(", ")}` : "") +
+    (programFilter.length ? ` · ${programFilter.map((id) => programs.find((p) => p.programId === id)?.name).filter(Boolean).join(", ")}` : "") +
+    (academicFilter.length ? ` · ${academicFilter.join(", ")}` : "");
 
   const roomSlices: Slice[] = rooms ? [
     { name: "Full", value: rooms.full, color: C.blue },
@@ -193,10 +220,20 @@ export default function DashboardPage() {
             </select>
           )}
           {yearChoices.length > 0 && (
-            <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" aria-label="Year of study">
-              <option value="all">{yearChoices.length === 5 ? "All years" : "All my years"}</option>
-              {yearChoices.map((y) => <option key={y} value={y}>{studyYearLabel(y)}</option>)}
-            </select>
+            <MultiSelect ariaLabel="Years of study" placeholder={yearChoices.length === 5 ? "All years" : "All my years"} searchFrom={99} className="w-44"
+              options={yearChoices.map((y) => ({ value: y, label: studyYearLabel(y) }))} value={yearFilter} onChange={setYearFilter} />
+          )}
+          {d.filters.colleges.length > 0 && (
+            <MultiSelect ariaLabel="Colleges" placeholder="All colleges" className="w-48"
+              options={d.filters.colleges.map((c) => ({ value: c.instituteId, label: c.shortName || c.name }))} value={collegeFilter} onChange={setCollegeFilter} />
+          )}
+          {programs.length > 0 && (
+            <MultiSelect ariaLabel="Programs" placeholder="All programs" className="w-48"
+              options={programs.map((p) => ({ value: p.programId, label: programLabel(p) }))} value={programFilter} onChange={setProgramFilter} />
+          )}
+          {d.filters.academicYears.length > 0 && (
+            <MultiSelect ariaLabel="Academic years" placeholder="All academic years" className="w-48"
+              options={d.filters.academicYears.map((y) => ({ value: y, label: y }))} value={academicFilter} onChange={setAcademicFilter} />
           )}
           <button onClick={load} disabled={loading} className="row-btn" aria-label="Refresh dashboard">
             <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
@@ -213,12 +250,18 @@ export default function DashboardPage() {
 
       {/* Headline numbers */}
       {anything && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
           {rooms && beds && (
             <>
               <Kpi icon={Building2} label="Total rooms" value={rooms.total} note={`${rooms.maintenance} under maintenance`} href="/rooms" />
               <Kpi icon={DoorOpen} label="Available rooms" value={rooms.available} note="Have at least one free bed" href="/allocation" tone="text-green-700 bg-green-50" />
               {/* <Kpi icon={BedDouble} label="Occupied rooms" value={rooms.occupied} note={`${beds.occupied} of ${beds.total} beds in use (${beds.occupancyPct}%)`} href="/floor-map" /> */}
+            </>
+          )}
+          {people.students && (
+            <>
+              <Kpi icon={GraduationCap} label="Current students" value={people.students.active} note={`${people.students.allocated} with a bed, ${people.students.unallocated} without`} href="/students" tone="text-blue-700 bg-blue-50" />
+              <Kpi icon={LogOut} label="Vacated students" value={people.students.vacated} note={people.students.vacated ? "Left the hostel, login disabled" : "No one has vacated"} href="/students?tab=vacated" tone="text-slate-700 bg-slate-100" />
             </>
           )}
           {att && (
@@ -249,7 +292,7 @@ export default function DashboardPage() {
 
       {/* Pie charts */}
       {(rooms || att || leaves) && (
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
           {rooms && <DonutCard title="Rooms" hint="Every room by how full it is" slices={roomSlices} centerValue={rooms.total} centerLabel="rooms" href="/rooms" />}
           {beds && <DonutCard title="Beds" hint="Who is sleeping in the hostel" slices={bedSlices} centerValue={`${beds.occupancyPct}%`} centerLabel={`${beds.occupied} of ${beds.total} beds`} href="/floor-map" />}
           {att && (
@@ -269,7 +312,7 @@ export default function DashboardPage() {
       {/* Fees and payments */}
       {payments && (
         <>
-          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1.6fr]">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1.6fr]">
             {/* <DonutCard
               title="Fee status"
               hint="Fee records by how much is paid"
@@ -310,7 +353,7 @@ export default function DashboardPage() {
             </section> */}
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
             <section className="card p-5">
               <h2 className="text-base font-semibold">Year-wise fees</h2>
               <p className="mb-3 text-xs text-gray-500">Fee of each year of study: total, paid and balance.</p>
@@ -354,7 +397,7 @@ export default function DashboardPage() {
                   <li key={p.id} className="flex items-center gap-3 text-sm">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-50 text-green-700"><IndianRupee className="h-4 w-4" /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{p.name}</span>
+                      <span className="block truncate font-medium">{p.name}{p.college && <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">{p.college}</span>}</span>
                       <span className="block truncate text-xs text-gray-500">{MODE_LABEL[p.mode] ?? p.mode} · {fmtDate(p.paidAt)}{p.receiptNo ? ` · ${p.receiptNo}` : ""}</span>
                     </span>
                     <span className="font-semibold tabular-nums">{money(p.amount)}</span>
@@ -377,7 +420,7 @@ export default function DashboardPage() {
                   <li key={s.studentId} className="flex items-center gap-3 text-sm">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-700"><Wallet className="h-4 w-4" /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{s.name}</span>
+                      <span className="block truncate font-medium">{s.name}{s.college && <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">{s.college}</span>}</span>
                       <span className="block truncate text-xs text-gray-500">{s.year ? `${studyYearLabel(s.year)} · ` : ""}paid {money(s.paid)} of {money(s.total)}</span>
                     </span>
                     <span className="font-semibold tabular-nums text-rose-700">{money(s.balance)}</span>
@@ -394,7 +437,7 @@ export default function DashboardPage() {
 
       {/* Floor-wise + leave requests */}
       {(floors || leaves) && (
-        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">
           {floors && (
             <section className="card p-5">
               <h2 className="text-base font-semibold">Floor-wise occupancy</h2>
@@ -478,7 +521,7 @@ export default function DashboardPage() {
       {/* Attendance trend + absentees */}
       {att && attendance && (
         <>
-          <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">
             <section className="card p-5">
               <h2 className="text-base font-semibold">Attendance, last 7 days</h2>
               <p className="mb-4 text-xs text-gray-500">Each bar uses that day’s latest roll call. Students on approved leave count as “On leave”.</p>
@@ -571,7 +614,7 @@ export default function DashboardPage() {
       {!att && people.students && (
         <section className="card p-5">
           <h2 className="text-base font-semibold">Students</h2>
-          <p className="mb-3 text-xs text-gray-500">{people.students.active} active, {people.students.unallocated} without a bed.</p>
+          <p className="mb-3 text-xs text-gray-500">{people.students.active} current, {people.students.vacated} vacated, {people.students.unallocated} without a bed.</p>
           <ul className="grid gap-2 text-sm sm:grid-cols-3 xl:grid-cols-5">
             {people.students.byYear.map((y) => (
               <li key={y.year} className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
@@ -583,12 +626,38 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {/* Recently vacated students */}
+      {people.students && people.students.vacated > 0 && (
+        <section className="card p-5">
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Recently vacated students</h2>
+              <p className="text-xs text-gray-500">{people.students.vacated} vacated in total. They are inactive and cannot log in.</p>
+            </div>
+            <Link href={"/students?tab=vacated" as any} className="flex items-center text-xs font-semibold text-blue-700 hover:underline">
+              View all <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          <ul className="divide-y divide-gray-100">
+            {people.students.vacatedList.map((v) => (
+              <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {v.name}{v.year && <span className="ml-2 text-xs font-normal text-gray-500">{studyYearLabel(v.year)}</span>}
+                </span>
+                <span className="text-xs text-gray-500">{v.reason || "No reason given"}</span>
+                <span className="text-xs tabular-nums text-gray-500">{fmtDate(v.vacatedAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Block-wise */}
       {blocks && blocks.length > 0 && (
         <section className="card p-5">
           <h2 className="text-base font-semibold">Block-wise</h2>
           <p className="mb-4 text-xs text-gray-500">Occupied beds on each floor of each block.</p>
-          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
             {blocks.map((b) => (
               <div key={b.id} className="rounded-xl border border-gray-100 p-4">
                 <div className="mb-3 flex items-baseline justify-between">

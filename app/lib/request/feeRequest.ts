@@ -68,6 +68,8 @@ export interface LedgerRow {
   studentCode: string;
   regNo: string;
   college: string;
+  instituteId?: string;
+  studentStatus?: string;
   currentYear: string;
   hostelId: string;
   hostelName: string;
@@ -75,6 +77,17 @@ export interface LedgerRow {
   academicYear: string;
   planName: string;
   category: string;
+  sharing?: string;
+  accommodationFee?: number;
+  messFee?: number;
+  program?: string;
+  phone?: string;
+  email?: string;
+  gender?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  guardianEmail?: string;
+  guardianRelation?: string;
   total: number;
   paid: number;
   balance: number;
@@ -158,10 +171,10 @@ export async function listPayments(params?: Record<string, string>): Promise<{ d
   }
 }
 
-export async function listLedger(params?: Record<string, string>): Promise<{ rows: LedgerRow[]; totals: { total: number; paid: number; balance: number } }> {
+export async function listLedger(params?: Record<string, string>): Promise<{ rows: LedgerRow[]; totals: { total: number; paid: number; balance: number }; academicYears: string[] }> {
   try {
     const d = (await api.get(`${HOSTEL}/payments/ledger`, { params })).data;
-    return { rows: d.data ?? [], totals: d.totals ?? { total: 0, paid: 0, balance: 0 } };
+    return { rows: d.data ?? [], totals: d.totals ?? { total: 0, paid: 0, balance: 0 }, academicYears: d.academicYears ?? [] };
   } catch (error: any) {
     throw requestError(error, "Could not load student fees.");
   }

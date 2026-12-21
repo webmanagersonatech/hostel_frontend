@@ -73,8 +73,8 @@ export default function Header({ onMenuOpen, user }: HeaderProps) {
   const displayName = user?.name || "User";
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white text-slate-900 shadow-sm">
-      <div className="flex h-20 items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/85 text-slate-900 backdrop-blur-md">
+      <div className="flex h-16 items-center justify-between px-4 sm:px-6">
         {/* ---------- Left ---------- */}
         <div className="flex items-center gap-3 sm:gap-4">
           <button
@@ -95,7 +95,7 @@ export default function Header({ onMenuOpen, user }: HeaderProps) {
             </div>
 
             <div className="hidden sm:block leading-tight">
-              <h1 className="whitespace-nowrap text-[18px] font-semibold tracking-wide text-slate-900">
+              <h1 className="whitespace-nowrap text-[15px] font-semibold text-slate-900">
                 {PLATFORM_NAME}
               </h1>
               <p className="text-[12px] capitalize text-slate-500">{displayRole} Portal</p>
@@ -105,7 +105,7 @@ export default function Header({ onMenuOpen, user }: HeaderProps) {
 
         {/* ---------- Right ---------- */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <p className="mr-2 hidden text-sm font-medium text-slate-500 xl:block">
+          <p className="mr-2 hidden rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 xl:block">
             {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
           </p>
 

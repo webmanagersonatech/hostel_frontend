@@ -44,6 +44,8 @@ const COLUMNS = [
   "academicYear",
   "guardianName",
   "guardianPhone",
+  "guardianEmail",
+  "guardianRelation",
   "address",
   "hostelReason",
   "level",
@@ -66,6 +68,8 @@ const SAMPLE_ROW = [
   "2026-27",
   "Kumar S",
   "9876500000",
+  "kumar@example.com",
+  "Father",
   "12 Main Street Chennai",
   "Home is far from college",
   "UG",
@@ -188,8 +192,8 @@ export default function BulkImportStudentsForm() {
               1. Get the template
             </p>
             <p className="text-xs text-gray-500">
-              Columns: {COLUMNS.join(", ")}. Use the CRM <b>collegeId</b> and{" "}
-              <b>programId</b>. Gender must be Male or Female. <b>level</b> must be School, Diploma, UG, PG or PG Diploma.{" "}
+              Columns: {COLUMNS.join(", ")}. Use the <b>collegeId</b> and{" "}
+              <b>programId</b> shown on the Colleges page. Gender must be Male or Female. <b>level</b> must be School, Diploma, UG, PG or PG Diploma.{" "}
               <b>category</b> is free text and may be left blank; <b>country</b>, <b>state</b> and{" "}
               <b>city</b> are required (write the names, e.g. India, Tamil Nadu, Chennai). Phone and
               email must be unique.

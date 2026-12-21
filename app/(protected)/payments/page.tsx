@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { CreditCard, Printer, Wallet } from "lucide-react";
-import { usePerm } from "@/app/lib/auth";
+import { CreditCard, FileText, Printer, Wallet } from "lucide-react";
+import { usePerm, useUser, seesAllHostels } from "@/app/lib/auth";
+import { listActiveHostels, type HostelOption } from "@/app/lib/request/hostelRequest";
+import { listColleges, listProgramsOf, type College, type ProgramOption } from "@/app/lib/request/collegeRequest";
 import { listPayments, listLedger, type LedgerRow, type Payment } from "@/app/lib/request/feeRequest";
 import { fmtDate, money, paginate } from "@/app/lib/helpers";
 import {
@@ -18,6 +20,7 @@ import ExportModal from "@/components/ExportModal";
 import ColumnCustomizeDialog from "@/components/ColumnCustomizeDialog";
 import ReceiptDialog from "@/components/ReceiptDialog";
 import CollectPaymentDialog from "@/components/CollectPaymentDialog";
+import InvoiceDialog from "@/components/InvoiceDialog";
 import ListToolbar from "@/components/ListToolbar";
 import PageTitle from "@/components/PageTitle";
 import StatStrip from "@/components/StatStrip";
@@ -26,7 +29,6 @@ import Tabs from "@/components/Tabs";
 import ErrorBox from "@/components/ErrorBox";
 
 const YEARS = [
-  { value: "all", label: "All years" },
   { value: "1", label: "1st year" },
   { value: "2", label: "2nd year" },
   { value: "3", label: "3rd year" },
@@ -34,6 +36,7 @@ const YEARS = [
   { value: "5", label: "5th year" },
 ];
 const yearLabel = (y: string) => YEARS.find((o) => o.value === y)?.label ?? `Year ${y}`;
+const csv = (v: string[]) => v.join(",");
 const MODE_LABEL: Record<string, string> = { online: "Online", cash: "Cash", upi: "UPI", card: "Card", cheque: "Cheque / DD", bank: "Bank transfer" };
 
 type Tab = "fees" | "history";
@@ -41,6 +44,8 @@ type Tab = "fees" | "history";
 /** Student fees (total / paid / balance per year) and every payment received - online and at the office. */
 export default function PaymentsPage() {
   const perm = usePerm("payments");
+  const user = useUser();
+  const isSuper = seesAllHostels(user);
   const [tab, setTab] = useState<Tab>("fees");
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [totals, setTotals] = useState({ total: 0, paid: 0, balance: 0 });
@@ -50,29 +55,86 @@ export default function PaymentsPage() {
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
-  const [yearFilter, setYearFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [modeFilter, setModeFilter] = useState("all");
+  const [hostelFilter, setHostelFilter] = useState("all");
+  const [collegeFilter, setCollegeFilter] = useState<string[]>([]);
+  const [programFilter, setProgramFilter] = useState<string[]>([]);
+  const [academicYearFilter, setAcademicYearFilter] = useState<string[]>([]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [hostels, setHostels] = useState<HostelOption[]>([]);
+  const [colleges, setColleges] = useState<College[]>([]);
+  const [programs, setPrograms] = useState<ProgramOption[]>([]);
+  const [academicYears, setAcademicYears] = useState<string[]>([]);
   const [payFor, setPayFor] = useState<LedgerRow | null>(null);
+  const [invoiceFor, setInvoiceFor] = useState<LedgerRow | null>(null);
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
+  useEffect(() => {
+    if (isSuper) listActiveHostels().then(setHostels).catch(() => {});
+  }, [isSuper]);
+  useEffect(() => {
+    listColleges().then(setColleges).catch(() => {});
+  }, []);
+
+  // Programs of the chosen colleges (all colleges when none is chosen).
+  useEffect(() => {
+    let live = true;
+    listProgramsOf(collegeFilter)
+      .then((list) => {
+        if (!live) return;
+        setPrograms(list);
+        setProgramFilter((cur) => {
+          const next = cur.filter((id) => list.some((p) => p.programId === id));
+          return next.length === cur.length ? cur : next;
+        });
+      })
+      .catch(() => {
+        if (live) setPrograms([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [collegeFilter]);
+
+  const collegeName = (id: string) => colleges.find((c) => c.instituteId === id)?.name ?? "";
+  const programOptions = programs.map((p) => ({
+    value: p.programId,
+    label: collegeFilter.length === 1 ? p.name : `${p.name}${collegeName(p.instituteId) ? ` · ${collegeName(p.instituteId)}` : ""}`,
+  }));
+
+  // Hostel, college, program and academic year are filtered by the server; year / status / mode / search stay in the page.
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [l, p] = await Promise.all([listLedger(), listPayments()]);
+      const params: Record<string, string> = {};
+      if (isSuper && hostelFilter !== "all") params.hostelId = hostelFilter;
+      // several choices go as one comma-separated list
+      if (collegeFilter.length) params.instituteId = csv(collegeFilter);
+      if (programFilter.length) params.programId = csv(programFilter);
+      if (academicYearFilter.length) params.academicYear = csv(academicYearFilter);
+      // Start / end date: whole days (India time). Fees: day the fee was set. Payment history: day it was paid.
+      if (startDate) params.startDate = startDate;
+      if (endDate) params.endDate = endDate;
+      const [l, p] = await Promise.all([listLedger(params), listPayments(params)]);
       setLedger(l.rows);
       setTotals(l.totals);
       setPayments(p.data);
       setCollected(p.collected);
+      setAcademicYears(l.academicYears);
+      // an academic year that is not in the list any more is un-ticked
+      setAcademicYearFilter((cur) => (cur.some((a) => !l.academicYears.includes(a)) ? cur.filter((a) => l.academicYears.includes(a)) : cur));
     } catch (e: any) {
       setError(e.message || "Failed to load payments.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isSuper, hostelFilter, collegeFilter, programFilter, academicYearFilter, startDate, endDate]);
 
   useEffect(() => {
     fetchAll();
@@ -84,6 +146,9 @@ export default function PaymentsPage() {
     { key: "code", label: "Student ID", value: (r) => r.studentCode },
     { key: "regNo", label: "Reg no", value: (r) => r.regNo },
     { key: "college", label: "College", value: (r) => r.college },
+    { key: "program", label: "Program", value: (r) => r.program || "-" },
+    ...(isSuper ? [{ key: "hostel", label: "Hostel", value: (r: LedgerRow) => r.hostelName }] : []),
+    { key: "academicYear", label: "Academic year", value: (r) => r.academicYear || "-" },
     { key: "year", label: "Year", value: (r) => yearLabel(r.year) },
     { key: "total", label: "Total fee", value: (r) => money(r.total) },
     { key: "paid", label: "Paid", value: (r) => money(r.paid), render: (r) => <span className="text-emerald-700 font-medium">{money(r.paid)}</span> },
@@ -95,7 +160,7 @@ export default function PaymentsPage() {
   const feeRows = useMemo(
     () =>
       ledger.filter((r) => {
-        if (yearFilter !== "all" && r.year !== yearFilter) return false;
+        if (yearFilter.length && !yearFilter.includes(r.year)) return false;
         if (statusFilter !== "all" && r.status !== statusFilter) return false;
         const q = searchTerm.trim().toLowerCase();
         return !q || `${r.studentName} ${r.studentCode} ${r.regNo}`.toLowerCase().includes(q);
@@ -124,7 +189,7 @@ export default function PaymentsPage() {
   const histRows = useMemo(
     () =>
       payments.filter((p) => {
-        if (yearFilter !== "all" && p.year !== yearFilter) return false;
+        if (yearFilter.length && !yearFilter.includes(p.year)) return false;
         if (modeFilter !== "all" && p.mode !== modeFilter) return false;
         const q = searchTerm.trim().toLowerCase();
         return !q || `${p.studentName} ${p.studentCode} ${p.receiptNo} ${p.reference}`.toLowerCase().includes(q);
@@ -139,12 +204,18 @@ export default function PaymentsPage() {
     ...toColumns(feeFields, feeVis),
     {
       header: "Action",
-      render: (r: LedgerRow) =>
-        r.balance > 0 && perm.create ? (
-          <button className="row-btn" onClick={() => setPayFor(r)}>
-            <Wallet /> Collect
+      render: (r: LedgerRow) => (
+        <div className="flex items-center gap-2">
+          <button className="row-btn" onClick={() => setInvoiceFor(r)}>
+            <FileText /> Invoice
           </button>
-        ) : null,
+          {r.balance > 0 && perm.create && (
+            <button className="row-btn" onClick={() => setPayFor(r)}>
+              <Wallet /> Collect
+            </button>
+          )}
+        </div>
+      ),
     },
   ] as Column<LedgerRow>[];
 
@@ -203,7 +274,9 @@ export default function PaymentsPage() {
         onCustomize={() => setCustomizeOpen(true)}
         onExport={() => setExportOpen(true)}
         filters={[
-          { ariaLabel: "Year", value: yearFilter, onChange: (v) => { setYearFilter(v); reset(); }, options: YEARS },
+          ...(isSuper
+            ? [{ ariaLabel: "Hostel", value: hostelFilter, onChange: (v: string) => { setHostelFilter(v); reset(); }, options: [{ value: "all", label: "All hostels" }, ...hostels.map((h) => ({ value: h.hostelId, label: h.name }))] }]
+            : []),
           isFees
             ? {
                 ariaLabel: "Status",
@@ -218,7 +291,22 @@ export default function PaymentsPage() {
                 options: [{ value: "all", label: "All modes" }, ...Object.entries(MODE_LABEL).map(([value, label]) => ({ value, label }))],
               },
         ]}
+        multiFilters={[
+          { ariaLabel: "Colleges", placeholder: "All colleges", value: collegeFilter, onChange: (v) => { setCollegeFilter(v); reset(); }, options: colleges.map((c) => ({ value: c.instituteId, label: c.name })) },
+          { ariaLabel: "Programs", placeholder: "All programs", value: programFilter, onChange: (v) => { setProgramFilter(v); reset(); }, options: programOptions },
+          { ariaLabel: "Academic years", placeholder: "All academic years", value: academicYearFilter, onChange: (v) => { setAcademicYearFilter(v); reset(); }, options: academicYears.map((a) => ({ value: a, label: a })) },
+          { ariaLabel: "Years", placeholder: "All years", value: yearFilter, onChange: (v) => { setYearFilter(v); reset(); }, options: YEARS },
+        ]}
       />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">From
+          <input type="date" value={startDate} max={endDate || undefined} onChange={(e) => { setStartDate(e.target.value); reset(); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">To
+          <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => { setEndDate(e.target.value); reset(); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+      </div>
 
       <ExportModal
         open={exportOpen}
@@ -235,6 +323,13 @@ export default function PaymentsPage() {
         <DataTable columns={histColumns} data={histPage.rows} loading={loading} totalEntries={histRows.length} currentPage={page} totalPages={histPage.totalPages} onPageChange={setPage} />
       )}
 
+      <InvoiceDialog
+        row={invoiceFor}
+        payments={payments}
+        canCollect={!!perm.create}
+        onClose={() => setInvoiceFor(null)}
+        onCollect={(r) => { setInvoiceFor(null); setPayFor(r); }}
+      />
       <CollectPaymentDialog row={payFor} onClose={() => setPayFor(null)} onPaid={(p) => { setReceipt(p); fetchAll(); }} />
       <ReceiptDialog payment={receipt} studentName={receipt?.studentName ?? ""} onClose={() => setReceipt(null)} />
 

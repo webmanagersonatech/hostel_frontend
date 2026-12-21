@@ -26,9 +26,11 @@ export interface Student {
   collegeId: string;
   year: string;
   academicYear: string;
-  source?: "crm" | "manual";
+  source?: "crm" | "manual"; // "crm" only on old records copied from the CRM
   guardianName: string;
   guardianPhone: string;
+  guardianEmail?: string;
+  guardianRelation?: string;
   address: string;
   hostelReason: string;
   /** UG or PG. Empty on old records. */
@@ -45,6 +47,8 @@ export interface Student {
   /** Saved path of the student photo (optional). */
   studentPhoto?: string;
   status: "active" | "inactive";
+  vacatedAt?: string | null;
+  vacateReason?: string;
 }
 
 export interface HostelStudentRow extends Student {
@@ -77,23 +81,28 @@ export interface IssuedLogin {
   password: string;
 }
 
-/** A student application that matches the typed mobile number (used to auto-fill the form). */
+/** A CRM student / application that matches the typed mobile number (used to auto-fill the form). */
 export interface ApplicationMatch {
   applicationId: string;
+  crmStudentId: string;
   name: string;
   phone: string;
   email: string;
   dob: string;
   gender: "Male" | "Female" | "";
   regNo: string;
+  /** The hostel's own college id ("" when the hostel has no college with the CRM college's name). */
   instituteId: string;
   college: string;
+  collegeInHostel: boolean;
   programId: string;
   program: string;
   year: string;
   academicYear: string;
   guardianName: string;
   guardianPhone: string;
+  guardianEmail: string;
+  guardianRelation: string;
   address: string;
   hostelReason: string;
   level: "SCHOOL" | "DIPLOMA" | "UG" | "PG" | "PG_DIPLOMA" | "";
@@ -104,21 +113,15 @@ export interface ApplicationMatch {
   alreadyAdded: boolean;
 }
 
-/** Applications of the chosen college (+ program) whose mobile number contains what was typed. */
-export async function lookupApplications(params: {
-  instituteId: string;
-  programId?: string;
-  phone: string;
-  hostelId?: string;
-}): Promise<ApplicationMatch[]> {
+/** Looks the typed mobile number up in the CRM database (read-only, done by the hostel backend). */
+export async function lookupApplications(params: { phone: string; hostelId?: string }): Promise<ApplicationMatch[]> {
   try {
-    const query: Record<string, string> = { instituteId: params.instituteId, phone: params.phone };
-    if (params.programId) query.programId = params.programId;
+    const query: Record<string, string> = { phone: params.phone };
     if (params.hostelId) query.hostelId = params.hostelId;
     const res = await api.get(`${HOSTEL_STUDENTS}/application-lookup`, { params: query });
     return res.data?.data ?? [];
   } catch (error: any) {
-    throw requestError(error, "Could not search applications.");
+    throw requestError(error, "Could not search the CRM.");
   }
 }
 
@@ -300,7 +303,7 @@ export async function removeStudentFromHostel(id: string): Promise<void> {
   }
 }
 
-/** A student typed in by hand (not in the CRM). */
+/** Adds a student by hand. */
 export async function addStudentManually(
   body: Record<string, any>,
   files?: StudentFiles
@@ -340,6 +343,10 @@ export interface StudentFee {
   total: number;
   planTotal: number;
   adjustmentReason: string;
+  /** false until a super admin approves it. An approved fee is locked and is the only one the student sees. */
+  approved?: boolean;
+  /** Why a super admin sent it back (empty otherwise). */
+  rejectReason?: string;
 }
 
 export interface FeeStructurePlan {
@@ -363,11 +370,72 @@ export async function getStudentFees(id: string): Promise<{ studentYear: string;
 export async function saveStudentFee(
   id: string,
   body: { year: string; planId: string; category: string; accommodationFee: number; messFee: number; total: number; adjustmentReason: string }
-): Promise<StudentFee> {
+): Promise<{ fee: StudentFee; message: string }> {
   try {
     const { data } = await api.put(`${STUDENT_FEES}/${id}`, body);
-    return data.fee;
+    return { fee: data.fee, message: data.message || "Fee structure saved." };
   } catch (error: any) {
     throw requestError(error, "Could not save the fee structure.");
+  }
+}
+
+
+/* ------------------------- fee approval (super admin) ------------------------- */
+export interface FeeValues {
+  planId: string;
+  planName: string;
+  category: string;
+  sharing: string;
+  accommodationFee: number;
+  messFee: number;
+  total: number;
+  planTotal: number;
+  adjustmentReason: string;
+  academicYear: string;
+}
+
+export interface PendingFee {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentCode: string;
+  /** College short name. */
+  college: string;
+  hostelId: string;
+  year: string;
+  fee: FeeValues;
+  createdBy: string;
+  createdAt: string;
+}
+
+export async function listPendingFees(): Promise<PendingFee[]> {
+  try {
+    return (await api.get(`${STUDENT_FEES}/pending`)).data?.data ?? [];
+  } catch (error: any) {
+    throw requestError(error, "Could not load the fees waiting for approval.");
+  }
+}
+
+export async function approveStudentFee(studentId: string, year: string): Promise<string> {
+  try {
+    return (await api.post(`${STUDENT_FEES}/${studentId}/${year}/approve`)).data?.message || "Fee approved.";
+  } catch (error: any) {
+    throw requestError(error, "Could not approve the fee.");
+  }
+}
+
+export async function rejectStudentFee(studentId: string, year: string, reason: string): Promise<string> {
+  try {
+    return (await api.post(`${STUDENT_FEES}/${studentId}/${year}/reject`, { reason })).data?.message || "Fee rejected.";
+  } catch (error: any) {
+    throw requestError(error, "Could not reject the fee.");
+  }
+}
+
+export async function approveAllStudentFees(): Promise<string> {
+  try {
+    return (await api.post(`${STUDENT_FEES}/approve-all`)).data?.message || "Approved.";
+  } catch (error: any) {
+    throw requestError(error, "Could not approve the fees.");
   }
 }

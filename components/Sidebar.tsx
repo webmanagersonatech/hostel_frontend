@@ -22,6 +22,8 @@ import {
   ClipboardList,
   DoorOpen,
   Building2,
+  Landmark,
+  BadgeCheck,
   ShieldCheck,
   KeyRound,
   ChevronDown,
@@ -79,21 +81,23 @@ const allItems: MenuItem[] = [
      
       { href: "/payments", label: "Payments", icon: CreditCard },
       { href: "/fee-plans", label: "Fee Plans", icon: Receipt },
+      { href: "/fee-approvals", label: "Fee Approvals", icon: BadgeCheck },
     ],
   },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/attendance", label: "Attendance", icon: CalendarCheck },
   { href: "/leaves", label: "Leave Requests", icon: PlaneTakeoff },
-  {
-    label: "Mess",
-    icon: Utensils,
-    submenu: [
-      { href: "/mess", label: "Daily Counts", icon: ClipboardList },
-      { href: "/mess-plans", label: "Mess Plans", icon: Utensils },
-    ],
-  },
+  // {
+  //   label: "Mess",
+  //   icon: Utensils,
+  //   submenu: [
+  //     { href: "/mess", label: "Daily Counts", icon: ClipboardList },
+  //     { href: "/mess-plans", label: "Mess Plans", icon: Utensils },
+  //   ],
+  // },
   { href: "/guests", label: "Guest Register", icon: DoorOpen },
   { href: "/hostels", label: "Hostels", icon: Building2 },
+  { href: "/colleges", label: "Colleges", icon: Landmark },
   { href: "/users", label: "Users", icon: ShieldCheck },
 ];
 
@@ -112,6 +116,7 @@ const labelToSectionMap: Record<string, string> = {
   Mess: "Daily Operations",
   "Guest Register": "Daily Operations",
   Hostels: "Administration",
+  Colleges: "Administration",
   Users: "Administration",
   Staff: "Administration",
 };
@@ -188,11 +193,11 @@ function NavLink({
       title={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
       className={clsx(
-        "group relative flex items-center gap-3 text-[14.5px] transition-colors",
+        "group relative flex items-center gap-3 rounded-xl text-[14px] transition-colors",
         focusRing,
         collapsed ? "mx-auto h-10 w-10 justify-center" : nested ? "h-9 px-3" : "h-11 px-3",
         active
-          ? "font-semibold text-blue-700"
+          ? "bg-blue-50 font-semibold text-blue-700"
           : "font-medium text-slate-600 hover:bg-slate-100/70 hover:text-slate-900"
       )}
     >
@@ -207,7 +212,7 @@ function NavLink({
       )}
       {!collapsed && <span className="truncate">{item.label}</span>}
       {active && !collapsed && !nested && (
-        <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r bg-blue-600" />
+        <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r bg-emerald-500" />
       )}
     </Link>
   );
@@ -242,7 +247,7 @@ function NavGroup({
         title={collapsed ? item.label : undefined}
         aria-expanded={open}
         className={clsx(
-          "group flex items-center gap-3 rounded-lg text-[14.5px] transition-colors",
+          "group flex items-center gap-3 rounded-xl text-[14px] transition-colors",
           focusRing,
           collapsed ? "mx-auto h-10 w-10 justify-center" : "h-11 w-full px-3",
           childActive
@@ -329,20 +334,20 @@ export default function Sidebar({
       {/* Brand */}
       <div
         className={clsx(
-          "relative z-10 flex h-20 shrink-0 items-center border-b border-slate-200 bg-white/80",
+          "relative z-10 flex h-16 shrink-0 items-center border-b border-slate-200 bg-white/80",
           rail ? "justify-center px-2" : "justify-between px-4"
         )}
       >
         {!rail && (
           <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-600 text-white ring-1 ring-blue-200">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white ring-1 ring-blue-200">
               <KeyRound className="h-5 w-5" strokeWidth={2.25} />
             </span>
             <div className="flex flex-col leading-none">
-              <span className="text-[22px] font-semibold tracking-wide text-slate-900">
+              <span className="text-[16px] font-semibold tracking-wide text-slate-900">
                 HOSTEL <span className="text-blue-600">MANAGEMENT</span>
               </span>
-              <span className="mt-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+              <span className="mt-1.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-slate-400">
                 Rooms • Beds • People
               </span>
             </div>

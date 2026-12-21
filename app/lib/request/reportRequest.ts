@@ -8,6 +8,8 @@ export interface ReportCatalogItem {
   title: string;
   desc: string;
   dateRange: boolean;
+  /** true: the dates are optional filters (residents, students without a bed, staff). */
+  optionalDates?: boolean;
   blockFilter: boolean;
   statusOptions: string[];
 }

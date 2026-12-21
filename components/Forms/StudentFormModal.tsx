@@ -8,6 +8,7 @@ import { createStudent, updateStudent, type Student } from "@/app/lib/request/st
 import { listActiveHostels, type HostelOption } from "@/app/lib/request/hostelRequest";
 import { isEmail } from "@/app/lib/helpers";
 import type { Role } from "@/app/lib/roles";
+import { useUser, seesAllHostels } from "@/app/lib/auth";
 
 const blank = {
   hostelId: "", name: "", dob: "", gender: "", phone: "", email: "", regNo: "",
@@ -23,8 +24,9 @@ export default function StudentFormModal({
   const [hostels, setHostels] = useState<HostelOption[]>([]);
   const [saving, setSaving] = useState(false);
   const editing = !!student;
-  // A CRM student's identity details are owned by the CRM (the backend ignores edits to them).
-  const lockIdentity = student?.source === "crm";
+  // Super admins and all-hostels admins choose the hostel when adding a student.
+  const me = useUser();
+  const canPickHostel = seesAllHostels(me) || role === "superadmin";
 
   useEffect(() => {
     if (open) setForm(student ? { ...blank, ...student } : blank);
@@ -32,10 +34,10 @@ export default function StudentFormModal({
 
   // Super admin picks the hostel when adding. Staff are tied to their own hostel by the backend.
   useEffect(() => {
-    if (open && !editing && role === "superadmin" && hostels.length === 0) {
+    if (open && !editing && canPickHostel && hostels.length === 0) {
       listActiveHostels().then(setHostels).catch(() => toast.error("Could not load hostels."));
     }
-  }, [open, editing, role, hostels.length]);
+  }, [open, editing, canPickHostel, hostels.length]);
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -47,7 +49,7 @@ export default function StudentFormModal({
     if (!form.gender) return toast.error("Choose the gender.");
     if (!String(form.phone).trim()) return toast.error("Phone number is required.");
     if (form.email && !isEmail(form.email)) return toast.error("Enter a valid email address.");
-    if (!editing && role === "superadmin" && !form.hostelId) return toast.error("Choose the hostel.");
+    if (!editing && canPickHostel && !form.hostelId) return toast.error("Choose the hostel.");
 
     setSaving(true);
     try {
@@ -72,12 +74,7 @@ export default function StudentFormModal({
   return (
     <Modal open={open} title={editing ? "Edit Student" : "Add Student"} onClose={onClose} maxWidth="2xl" closeOnBackdropClick={false}>
       <form onSubmit={submit} noValidate className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {lockIdentity && (
-          <p className="sm:col-span-2 text-xs rounded-lg bg-amber-50 text-amber-800 px-3 py-2">
-            This student came from the CRM, so name, phone and course details are managed there.
-          </p>
-        )}
-        {!editing && role === "superadmin" && (
+        {!editing && canPickHostel && (
           <Field label="Hostel" required wide>
             <select name="hostelId" value={form.hostelId} onChange={onChange} className={inputClass}>
               <option value="">Select hostel</option>
@@ -85,7 +82,7 @@ export default function StudentFormModal({
             </select>
           </Field>
         )}
-        {txt("name", "Full Name", { required: true, locked: lockIdentity })}
+        {txt("name", "Full Name", { required: true })}
         {txt("dob", "Date of Birth", { required: true, type: "date" })}
         <Field label="Gender" required>
           <select name="gender" value={form.gender} onChange={onChange} className={inputClass}>
@@ -94,13 +91,13 @@ export default function StudentFormModal({
             <option value="Female">Female</option>
           </select>
         </Field>
-        {txt("phone", "Phone", { required: true, type: "tel", locked: lockIdentity })}
-        {txt("email", "Email", { type: "email", locked: lockIdentity })}
-        {txt("regNo", "Register No.", { locked: lockIdentity })}
-        {txt("college", "College", { locked: lockIdentity })}
-        {txt("program", "Course / Program", { locked: lockIdentity })}
-        {txt("year", "Year", { locked: lockIdentity })}
-        {txt("academicYear", "Academic Year", { locked: lockIdentity })}
+        {txt("phone", "Phone", { required: true, type: "tel" })}
+        {txt("email", "Email", { type: "email" })}
+        {txt("regNo", "Register No.")}
+        {txt("college", "College")}
+        {txt("program", "Course / Program")}
+        {txt("year", "Year")}
+        {txt("academicYear", "Academic Year")}
         {txt("guardianName", "Guardian Name")}
         {txt("guardianPhone", "Guardian Phone", { type: "tel" })}
         <Field label="Address" wide>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { CalendarCheck, Loader2, Save, CheckCircle2, Circle, FileSpreadsheet, Lock } from "lucide-react";
+import { CalendarCheck, Loader2, Save, CheckCircle2, Circle, FileSpreadsheet, Lock, LockOpen, ScanLine } from "lucide-react";
 import * as XLSX from "xlsx";
 import { toast } from "react-toastify";
 import { listStudents, type Student } from "@/app/lib/request/studentRequest";
@@ -10,6 +10,8 @@ import {
   listAttendance,
   listOnLeave,
   saveAttendance,
+  closeAttendance,
+  reopenAttendance,
   SESSIONS,
   sessionLabel,
   type AttendanceMark,
@@ -17,7 +19,7 @@ import {
   type AttendanceSession,
   type OnLeaveStudent,
 } from "@/app/lib/request/attendanceRequest";
-import { fmtDate, normStudyYear, paginate, studyYearLabel, todayStr } from "@/app/lib/helpers";
+import { fmtDate, normStudyYear, paginate, studyYearLabel } from "@/app/lib/helpers";
 import { DataTable, type Column } from "@/components/Tablecomponents";
 import PageTitle from "@/components/PageTitle";
 import Tabs from "@/components/Tabs";
@@ -25,6 +27,12 @@ import StatStrip from "@/components/StatStrip";
 import StatusBadge from "@/components/StatusBadge";
 import Person from "@/components/Person";
 import ErrorBox from "@/components/ErrorBox";
+import MultiSelect from "@/components/MultiSelect";
+import QrScanDialog from "@/components/QrScanDialog";
+import ConfirmDialog from "@/components/ConfirmDialog";
+
+/** Today in India. The server saves attendance by the IST date, so the page must use the same day. */
+const todayStr = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
 const MARKS: AttendanceMark[] = ["present", "absent", "leave"];
 type Tab = "mark" | "sheet" | "student" | "report";
@@ -68,24 +76,29 @@ export default function AttendancePage() {
   const perm = usePerm("attendance");
   const isSuper = seesAllHostels(user);
   const [hostelFilter, setHostelFilter] = useState("all");
-  const [collegeFilter, setCollegeFilter] = useState("all");
-  const [ayFilter, setAyFilter] = useState("all");
+  const [collegeFilter, setCollegeFilter] = useState<string[]>([]);
+  const [programFilter, setProgramFilter] = useState<string[]>([]);
+  const [ayFilter, setAyFilter] = useState<string[]>([]);
   /** Year of study: all | "1" (1st year) | "2" ... */
-  const [yearFilter, setYearFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState<string[]>([]);
   const yearChoices = allowedYears(user);
-  const [blockFilter, setBlockFilter] = useState("all");
+  const [blockFilter, setBlockFilter] = useState<string[]>([]);
   /** Students whose leave is APPROVED for the chosen date: always "leave", cannot be edited. */
   const [onLeave, setOnLeave] = useState<Record<string, OnLeaveStudent>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("mark");
+  const [scanOpen, setScanOpen] = useState(false);
 
   // marking
   const [date, setDate] = useState(todayStr());
   const [session, setSession] = useState<AttendanceSession>(defaultSession());
   const [dayAtt, setDayAtt] = useState<AttendanceRecord[]>([]);
   const [dayLoading, setDayLoading] = useState(false);
-  const [marks, setMarks] = useState<Record<string, AttendanceMark>>({});
+  /** Super admin's hand changes that are not saved yet. */
+  const [edits, setEdits] = useState<Record<string, AttendanceMark>>({});
+  const canEdit = user?.role === "superadmin";
+  const [confirm, setConfirm] = useState<"close" | "reopen" | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -112,7 +125,7 @@ export default function AttendancePage() {
   const fetchDay = useCallback(async () => {
     setDayLoading(true);
     try {
-      const year: Record<string, string> = yearFilter !== "all" ? { year: yearFilter } : {};
+      const year: Record<string, string> = yearFilter.length ? { year: yearFilter.join(",") } : {};
       const [rows, leaveRows] = await Promise.all([
         listAttendance({ date, ...year }),
         listOnLeave({ date, ...year }).catch(() => [] as OnLeaveStudent[]),
@@ -131,7 +144,7 @@ export default function AttendancePage() {
   const fetchRange = useCallback(async () => {
     setRangeLoading(true);
     try {
-      const year: Record<string, string> = yearFilter !== "all" ? { year: yearFilter } : {};
+      const year: Record<string, string> = yearFilter.length ? { year: yearFilter.join(",") } : {};
       setRangeAtt(await listAttendance({ from, to, ...year }));
     } catch (e: any) {
       toast.error(e.message);
@@ -150,7 +163,7 @@ export default function AttendancePage() {
   useEffect(() => {
     if (tab === "report" || tab === "student") fetchRange();
   }, [tab, fetchRange]);
-  useEffect(() => setCurrentPage(1), [from, to, reportSession, tab, hostelFilter, collegeFilter, blockFilter, yearFilter, ayFilter]);
+  useEffect(() => setCurrentPage(1), [from, to, reportSession, tab, hostelFilter, collegeFilter, programFilter, blockFilter, yearFilter, ayFilter]);
 
   // Every active student is on the roll - a bed is not needed to be marked.
   const roster = useMemo(() => students.filter((s) => s.status === "active"), [students]);
@@ -171,6 +184,22 @@ export default function AttendancePage() {
       .forEach((s) => (s.collegeId || s.college) && m.set(s.collegeId || s.college, s.college || s.collegeId));
     return [...m].sort((a, b) => a[1].localeCompare(b[1]));
   }, [roster, hostelFilter]);
+  // Programs of the chosen hostel / colleges (a program id is the same one the Students page filters by).
+  const programOptions = useMemo(() => {
+    const m = new Map<string, { name: string; college: string }>();
+    roster
+      .filter((s) => hostelFilter === "all" || s.hostelId === hostelFilter)
+      .filter((s) => !collegeFilter.length || collegeFilter.includes(s.collegeId || s.college))
+      .forEach((s) => s.programId && m.set(s.programId, { name: s.course || s.programId, college: s.college }));
+    return [...m].map(([id, v]) => ({ id, name: v.name, college: v.college })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [roster, hostelFilter, collegeFilter]);
+  // A ticked program that is not in the chosen colleges any more is un-ticked.
+  useEffect(() => {
+    setProgramFilter((cur) => {
+      const next = cur.filter((id) => programOptions.some((p) => p.id === id));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [programOptions]);
   const ayOptions = useMemo(() => {
     const set = new Set<string>();
     roster
@@ -192,12 +221,13 @@ export default function AttendancePage() {
       roster.filter(
         (s) =>
           (hostelFilter === "all" || s.hostelId === hostelFilter) &&
-          (collegeFilter === "all" || (s.collegeId || s.college) === collegeFilter) &&
-          (ayFilter === "all" || s.academicYear === ayFilter) &&
-          (yearFilter === "all" || normStudyYear(s.year) === yearFilter) &&
-          (blockFilter === "all" || (blockFilter === NO_BED ? !blockOf(s) : blockOf(s) === blockFilter))
+          (!collegeFilter.length || collegeFilter.includes(s.collegeId || s.college)) &&
+          (!programFilter.length || programFilter.includes(s.programId)) &&
+          (!ayFilter.length || ayFilter.includes(s.academicYear)) &&
+          (!yearFilter.length || yearFilter.includes(normStudyYear(s.year))) &&
+          (!blockFilter.length || (blockOf(s) ? blockFilter.includes(blockOf(s)) : blockFilter.includes(NO_BED)))
       ),
-    [roster, hostelFilter, collegeFilter, ayFilter, yearFilter, blockFilter]
+    [roster, hostelFilter, collegeFilter, programFilter, ayFilter, yearFilter, blockFilter]
   );
   const scopeIds = useMemo(() => new Set(scope.map((s) => s.id)), [scope]);
 
@@ -207,19 +237,33 @@ export default function AttendancePage() {
     return m;
   }, [dayAtt]);
   const savedInScope = savedFor[session].filter((a) => scopeIds.has(a.studentId));
-  const sessionSaved = savedInScope.length > 0;
+  const sessionSaved = savedInScope.some((a) => !a.auto);
 
-  // Load this session's saved marks; otherwise default to present.
+  // Everyone starts as absent. A saved mark (a QR scan = present) replaces that. Only the super admin can change it by hand.
   // A student on APPROVED leave that day is always "leave" - whatever was saved before.
-  useEffect(() => {
-    if (loading || dayLoading) return;
+  const closedIds = useMemo(() => new Set(savedFor[session].filter((a) => a.closed).map((a) => a.studentId)), [savedFor, session]);
+  const marks: Record<string, AttendanceMark> = useMemo(() => {
     const saved = Object.fromEntries(savedFor[session].map((a) => [a.studentId, a.status]));
-    setMarks(
-      Object.fromEntries(
-        roster.map((s) => [s.id, onLeave[s.id] ? "leave" : (saved[s.id] as AttendanceMark) ?? "present"])
-      )
+    return Object.fromEntries(
+      roster.map((s) => [s.id, onLeave[s.id] ? "leave" : edits[s.id] || (saved[s.id] as AttendanceMark) || "absent"])
     );
-  }, [loading, dayLoading, date, session, savedFor, onLeave, roster]);
+  }, [session, savedFor, onLeave, roster, edits]);
+
+  useEffect(() => setEdits({}), [date, session]);
+
+  // Pick up scans done on other phones while this page is open.
+  useEffect(() => {
+    if (tab !== "mark" || date !== todayStr()) return;
+    const t = setInterval(async () => {
+      try {
+        const year: Record<string, string> = yearFilter.length ? { year: yearFilter.join(",") } : {};
+        setDayAtt(await listAttendance({ date, ...year }));
+      } catch {
+        /* try again on the next tick */
+      }
+    }, 15000);
+    return () => clearInterval(t);
+  }, [tab, date, yearFilter]);
 
   const isLocked = (id: string) => !!onLeave[id];
   const lockedInScope = scope.filter((s) => isLocked(s.id)).length;
@@ -233,15 +277,24 @@ export default function AttendancePage() {
   const counts = { present: 0, absent: 0, leave: 0 };
   scope.forEach((s) => marks[s.id] && counts[marks[s.id]]++);
 
+  const openScope = scope.filter((s) => !closedIds.has(s.id));
+  const sessionClosed = scope.length > 0 && openScope.length === 0;
+  const closedBy = savedInScope.find((a) => a.closed)?.closedByName || "";
+  const willBe = { present: 0, absent: 0, leave: 0 };
+  openScope.forEach((s) => marks[s.id] && willBe[marks[s.id]]++);
+
+  const toSave = Object.fromEntries(
+    scope.filter((s) => edits[s.id] && !isLocked(s.id)).map((s) => [s.id, edits[s.id]])
+  ) as Record<string, AttendanceMark>;
+  const unsaved = Object.keys(toSave).length;
+
   async function save() {
     setSaving(true);
     try {
-      const toSave = Object.fromEntries(scope.map((s) => [s.id, isLocked(s.id) ? "leave" : marks[s.id]])) as Record<string, AttendanceMark>;
-      const r = await saveAttendance(date, session, toSave);
-      toast.success(
-        `${sessionLabel(session)} attendance saved for ${scope.length} students (${fmtDate(date)})${r.lockedOnLeave ? ` - ${r.lockedOnLeave} on approved leave` : ""}.`
-      );
+      await saveAttendance(date, session, toSave);
+      toast.success(`${sessionLabel(session)} attendance saved for ${unsaved} students (${fmtDate(date)}).`);
       await fetchDay();
+      setEdits({});
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -249,9 +302,25 @@ export default function AttendancePage() {
     }
   }
 
-  // "Mark all" never touches a student on approved leave.
-  const markAll = (m: AttendanceMark) =>
-    setMarks((cur) => ({ ...cur, ...Object.fromEntries(scope.filter((s) => !isLocked(s.id)).map((s) => [s.id, m])) }));
+  async function confirmAction() {
+    const action = confirm;
+    setConfirm(null);
+    setSaving(true);
+    try {
+      if (action === "close") {
+        const r = await closeAttendance(date, session, openScope.map((s) => s.id));
+        toast.success(`${sessionLabel(session)} attendance closed (${fmtDate(date)}): ${r.present} present, ${r.absent} absent${r.leave ? `, ${r.leave} on leave` : ""}.`);
+      } else if (action === "reopen") {
+        await reopenAttendance(date, session, scope.filter((s) => closedIds.has(s.id)).map((s) => s.id));
+        toast.success(`${sessionLabel(session)} attendance reopened (${fmtDate(date)}).`);
+      }
+      await fetchDay();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // ---- report: per-student percentage over the chosen range / session ----
   const report: ReportRow[] = useMemo(() => {
@@ -338,28 +407,29 @@ export default function AttendancePage() {
               Approved leave {fmtDate(onLeave[s.id].from)} to {fmtDate(onLeave[s.id].to)}
             </span>
           </div>
+        ) : canEdit ? (
+          <div className="inline-flex rounded-lg border border-gray-200 p-0.5" role="radiogroup" aria-label={`Attendance for ${s.name}`}>
+            {MARKS.map((m) => (
+              <button
+                key={m}
+                role="radio"
+                aria-checked={marks[s.id] === m}
+                onClick={() => setEdits({ ...edits, [s.id]: m })}
+                disabled={saving}
+                className={`rounded-md px-3 py-1 text-xs font-medium capitalize transition ${
+                  marks[s.id] === m
+                    ? m === "present" ? "bg-emerald-600 text-white" : m === "absent" ? "bg-rose-600 text-white" : "bg-amber-500 text-white"
+                    : "text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
         ) : (
-        <div className="inline-flex rounded-lg border border-gray-200 p-0.5" role="radiogroup" aria-label={`Attendance for ${s.name}`}>
-          {MARKS.map((m) => (
-            <button
-              key={m}
-              role="radio"
-              aria-checked={marks[s.id] === m}
-              onClick={() => setMarks({ ...marks, [s.id]: m })}
-              className={`rounded-md px-3 py-1 text-xs font-medium capitalize transition ${
-                marks[s.id] === m
-                  ? m === "present"
-                    ? "bg-emerald-600 text-white"
-                    : m === "absent"
-                    ? "bg-rose-600 text-white"
-                    : "bg-amber-500 text-white"
-                  : "text-gray-600 hover:bg-gray-100"
-              }`}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
+          <span className={`inline-flex w-fit items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium capitalize text-white ${marks[s.id] === "present" ? "bg-emerald-600" : marks[s.id] === "leave" ? "bg-amber-500" : "bg-rose-600"}`}>
+            {closedIds.has(s.id) && <Lock className="h-3 w-3" />} {marks[s.id]}
+          </span>
         ),
     },
   ];
@@ -411,6 +481,16 @@ export default function AttendancePage() {
         subtitle="Morning and evening roll call every day, afternoon when needed."
       />
 
+      {(perm.create || perm.edit) && (
+        <button
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+          onClick={() => setScanOpen(true)}
+        >
+          <ScanLine className="h-4 w-4" /> Scan ID
+        </button>
+      )}
+      <QrScanDialog open={scanOpen} onClose={() => setScanOpen(false)} onMarked={fetchDay} />
+
       <Tabs
         tabs={[
           { id: "mark", label: "Mark attendance" },
@@ -431,9 +511,10 @@ export default function AttendancePage() {
             value={hostelFilter}
             onChange={(e) => {
               setHostelFilter(e.target.value);
-              setCollegeFilter("all");
-              setAyFilter("all");
-              setBlockFilter("all");
+              setCollegeFilter([]);
+              setProgramFilter([]);
+              setAyFilter([]);
+              setBlockFilter([]);
             }}
             aria-label="Hostel"
           >
@@ -443,31 +524,16 @@ export default function AttendancePage() {
             ))}
           </select>
         )}
-        <select className={field} value={collegeFilter} onChange={(e) => setCollegeFilter(e.target.value)} aria-label="College">
-          <option value="all">All colleges</option>
-          {collegeOptions.map(([id, name]) => (
-            <option key={id} value={id}>{name}</option>
-          ))}
-        </select>
-        <select className={field} value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} aria-label="Year of study">
-          <option value="all">All years</option>
-          {yearChoices.map((y) => (
-            <option key={y} value={y}>{studyYearLabel(y)}</option>
-          ))}
-        </select>
-        <select className={field} value={ayFilter} onChange={(e) => setAyFilter(e.target.value)} aria-label="Academic year">
-          <option value="all">All academic years</option>
-          {ayOptions.map((ay) => (
-            <option key={ay} value={ay}>{ay}</option>
-          ))}
-        </select>
-        <select className={field} value={blockFilter} onChange={(e) => setBlockFilter(e.target.value)} aria-label="Block">
-          <option value="all">All blocks</option>
-          {blockOptions.map((b) => (
-            <option key={b} value={b}>{b}</option>
-          ))}
-          <option value={NO_BED}>No bed yet</option>
-        </select>
+        <MultiSelect ariaLabel="Colleges" placeholder="All colleges" className="w-48"
+          options={collegeOptions.map(([id, name]) => ({ value: id, label: name }))} value={collegeFilter} onChange={setCollegeFilter} />
+        <MultiSelect ariaLabel="Programs" placeholder="All programs" className="w-48"
+          options={programOptions.map((p) => ({ value: p.id, label: collegeFilter.length === 1 || !p.college ? p.name : `${p.name} · ${p.college}` }))} value={programFilter} onChange={setProgramFilter} />
+        <MultiSelect ariaLabel="Years of study" placeholder="All years" className="w-40" searchFrom={99}
+          options={yearChoices.map((y) => ({ value: y, label: studyYearLabel(y) }))} value={yearFilter} onChange={setYearFilter} />
+        <MultiSelect ariaLabel="Academic years" placeholder="All academic years" className="w-48"
+          options={ayOptions.map((ay) => ({ value: ay, label: ay }))} value={ayFilter} onChange={setAyFilter} />
+        <MultiSelect ariaLabel="Blocks" placeholder="All blocks" className="w-40"
+          options={[...blockOptions.map((b) => ({ value: b, label: b })), { value: NO_BED, label: "No bed yet" }]} value={blockFilter} onChange={setBlockFilter} />
         <span className="ml-auto text-sm text-gray-500">{scope.length} of {roster.length} students</span>
       </div>
 
@@ -514,17 +580,34 @@ export default function AttendancePage() {
           />
           {tab === "mark" && (
             <>
-              <button className="px-4 py-2.5 text-sm font-medium rounded-lg border border-gray-200 bg-white hover:bg-gray-50" onClick={() => markAll("present")}>
-                Mark all present
-              </button>
-              {(perm.create || perm.edit) && <button
-                className="ml-auto inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white shadow-sm disabled:opacity-60"
-                onClick={save}
-                disabled={saving || dayLoading || scope.length === 0}
+              {canEdit && (
+                <button
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm disabled:opacity-60"
+                  onClick={save}
+                  disabled={saving || dayLoading || unsaved === 0}
+                >
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  Save changes{unsaved ? ` (${unsaved})` : ""}
+                </button>
+              )}
+              {(perm.create || perm.edit) && !sessionClosed && <>
+              <button
+                className="ml-auto inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm disabled:opacity-60"
+                onClick={() => setConfirm("close")}
+                disabled={saving || loading || dayLoading || openScope.length === 0 || unsaved > 0}
+                title={unsaved ? "Save your changes first" : undefined}
               >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {sessionSaved ? "Update" : "Save"} {sessionLabel(session).toLowerCase()} ({scope.length})
-              </button>}
+                <Lock className="h-4 w-4" /> Close {sessionLabel(session).toLowerCase()} attendance
+              </button></>}
+              {user?.role === "superadmin" && closedIds.size > 0 && scope.some((s) => closedIds.has(s.id)) && (
+                <button
+                  className="ml-auto inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-60"
+                  onClick={() => setConfirm("reopen")}
+                  disabled={saving || dayLoading}
+                >
+                  <LockOpen className="h-4 w-4" /> Reopen
+                </button>
+              )}
             </>
           )}
         </div>
@@ -534,14 +617,26 @@ export default function AttendancePage() {
         <>
           <p className="text-sm text-gray-500">
             {sessionLabel(session)} roll call for {fmtDate(date)}:{" "}
-            {sessionSaved ? (
-              <span className="font-medium text-emerald-700">
-                saved for {savedInScope.length} of {scope.length} students{savedInScope[0]?.markedByName ? ` by ${savedInScope[0].markedByName}` : ""} — saving again updates it
-              </span>
+            {sessionClosed ? (
+              <span className="font-medium text-rose-700">closed{closedBy ? ` by ${closedBy}` : ""}</span>
+            ) : sessionSaved ? (
+              <span className="font-medium text-amber-600">open — {openScope.length} of {scope.length} students not closed yet</span>
             ) : (
-              <span className="font-medium text-amber-600">not taken yet</span>
+              <span className="font-medium text-amber-600">open — no scans yet, everyone is absent by default</span>
             )}
           </p>
+          <ConfirmDialog
+            open={confirm !== null}
+            title={confirm === "reopen" ? `Reopen ${sessionLabel(session).toLowerCase()} attendance?` : `Close ${sessionLabel(session).toLowerCase()} attendance?`}
+            message={
+              confirm === "reopen"
+                ? `${fmtDate(date)}: scanning and editing will be allowed again for this session.`
+                : `${fmtDate(date)}, ${openScope.length} students: ${willBe.present} present, ${willBe.absent} absent${willBe.leave ? `, ${willBe.leave} on leave` : ""}. After closing, scanning and editing are blocked for this session.`
+            }
+            confirmLabel={confirm === "reopen" ? "Reopen" : "Close attendance"}
+            onConfirm={confirmAction}
+            onCancel={() => setConfirm(null)}
+          />
 
           {lockedInScope > 0 && (
             <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">

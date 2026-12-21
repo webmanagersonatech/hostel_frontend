@@ -6,7 +6,7 @@ import type { AuthUser } from "@/app/lib/auth";
 import { requestError } from "@/app/lib/helpers";
 
 /**
- * Backend (crm_backend):
+ * Backend (hostel_backend, database "hostel"):
  *   /api/hostel-users/*  hostel logins: login, forgot password, users CRUD
  *   /api/hostels/*       hostels CRUD
  *   /api/hostel/*        the remaining hostel modules (students, rooms, fees ...)

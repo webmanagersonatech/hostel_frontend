@@ -7,6 +7,7 @@ import { toast } from "react-toastify";
 import { GraduationCap } from "lucide-react";
 import { listColleges, listPrograms, type College, type Program } from "@/app/lib/request/collegeRequest";
 import { getStudentById, updateStudent } from "@/app/lib/request/studentRequest";
+import { normStudyYear, programYears } from "@/app/lib/helpers";
 import FileUploadField from "./FileUploadField";
 import Spinner from "@/components/Spinner";
 import { CategoryField, LevelField, LocationFields } from "./StudentFields";
@@ -60,6 +61,15 @@ const academicYearOptions: OptionType[] = (() => {
 const withCurrent = (opts: OptionType[], val: string): OptionType[] =>
   val && !opts.some((o) => o.value === val) ? [...opts, { value: val, label: val }] : opts;
 
+/** Year options up to the program's length. A value written another way ("II") that fits is kept so it still shows. */
+const withYearLimit = (opts: OptionType[], val: string, maxYear: number): OptionType[] => {
+  const base = opts.filter((o) => Number(o.value) <= maxYear);
+  const n = Number(normStudyYear(val));
+  return val && !base.some((o) => o.value === val) && (!n || n <= maxYear) ? [...base, { value: val, label: val }] : base;
+};
+
+const guardianRelationOptions: OptionType[] = ["Father", "Mother", "Brother", "Sister"].map((v) => ({ value: v, label: v }));
+
 const phoneRegex = /^[0-9+\-\s()]{7,20}$/;
 
 /** A titled block of the form. Children go into a 3-column grid. */
@@ -99,6 +109,8 @@ const toBody = (f: Record<string, any>) => ({
   academicYear: f.academicYear.trim(),
   guardianName: f.guardianName.trim(),
   guardianPhone: f.guardianPhone.trim(),
+  guardianEmail: f.guardianEmail.trim(),
+  guardianRelation: f.guardianRelation,
   address: f.address.trim(),
   hostelReason: f.hostelReason.trim(),
   level: f.level,
@@ -130,6 +142,8 @@ export default function EditStudentForm() {
     academicYear: "",
     guardianName: "",
     guardianPhone: "",
+    guardianEmail: "",
+    guardianRelation: "",
     address: "",
     hostelReason: "",
     level: "",
@@ -148,14 +162,27 @@ export default function EditStudentForm() {
   const [programs, setPrograms] = useState<Program[]>([]);
   const [programsLoading, setProgramsLoading] = useState(false);
   const [source, setSource] = useState<string>("");
-  // Students copied from the CRM keep their identity fields locked.
-  const lock = source === "crm";
+  // Every student can be edited (records copied over from the old CRM are no longer locked).
+  const lock = false;
   const collegeOptions: OptionType[] = colleges.map((c) => ({ value: c.instituteId, label: c.name }));
   const programOptions: OptionType[] = programs.map((p) => ({ value: p.programId, label: p.name }));
-  const yearOptions = withCurrent(yearOfStudyOptions, form.year);
+  // Years of study offered = years of the chosen program (medical 4, MBA 2 ...); 5 when the program is not in the list.
+  const programDuration = programs.find((p) => p.programId === form.programId)?.durationYears ?? null;
+  const maxYear = programYears(programDuration).length;
+  const yearOptions = withYearLimit(yearOfStudyOptions, form.year, maxYear);
   const academicOptions = withCurrent(academicYearOptions, form.academicYear);
-  // This college has no programs in the CRM, so the program is typed by hand.
+  // This college has no programs yet, so the program is typed by hand.
   const typedProgram = !!form.collegeId && !programsLoading && programs.length === 0;
+
+  // Switching to a shorter program (e.g. MBA, 2 years) clears a year it does not have.
+  useEffect(() => {
+    const n = Number(normStudyYear(form.year));
+    if (n > maxYear) {
+      setForm((prev) => ({ ...prev, year: "" }));
+      toast.info(`${form.program || "This program"} is a ${maxYear}-year program. Choose the year of study again.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxYear, form.year]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -191,6 +218,8 @@ export default function EditStudentForm() {
           academicYear: s.academicYear,
           guardianName: s.guardianName,
           guardianPhone: s.guardianPhone,
+          guardianEmail: s.guardianEmail ?? "",
+          guardianRelation: s.guardianRelation ?? "",
           address: s.address,
           hostelReason: s.hostelReason,
           level: s.level ?? "",
@@ -210,7 +239,7 @@ export default function EditStudentForm() {
     })();
   }, [id, router]);
 
-  // Colleges (CRM institutions)
+  // Colleges
   useEffect(() => {
     listColleges()
       .then(setColleges)
@@ -247,6 +276,9 @@ export default function EditStudentForm() {
     if (form.guardianPhone && !phoneRegex.test(form.guardianPhone)) {
       return toast.error("Enter a valid guardian phone number.");
     }
+    if (!form.guardianEmail.trim()) return toast.error("Enter the guardian email.");
+    if (!/^\S+@\S+\.\S+$/.test(form.guardianEmail.trim())) return toast.error("Enter a valid guardian email address.");
+    if (!form.guardianRelation) return toast.error("Choose the guardian relationship.");
 
     setLoading(true);
     try {
@@ -276,11 +308,6 @@ export default function EditStudentForm() {
         noValidate
         className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white dark:bg-neutral-900 p-6 rounded-lg shadow"
       >
-        {lock && (
-          <p className="md:col-span-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
-            Name, phone, college and program come from the CRM. Change them there.
-          </p>
-        )}
 
         {/* ============ 1. COLLEGE & PROGRAM ============ */}
         <Section title="College & Program">
@@ -323,7 +350,7 @@ export default function EditStudentForm() {
                   onChange={(e) => setForm((prev) => ({ ...prev, programId: "", program: e.target.value }))}
                   className={inputClass}
                 />
-                <p className="mt-1 text-xs text-gray-500">This college has no programs in the CRM. Type it.</p>
+                <p className="mt-1 text-xs text-gray-500">This college has no programs yet. Type it (a super admin can add programs under Colleges).</p>
               </>
             ) : (
               <Select
@@ -498,6 +525,9 @@ export default function EditStudentForm() {
               isClearable
               styles={customSelectStyles}
             />
+            {programDuration ? (
+              <p className="mt-1 text-xs text-gray-500">{form.program} is a {programDuration}-year program.</p>
+            ) : null}
           </div>
 
           <div className="flex flex-col">
@@ -554,6 +584,34 @@ export default function EditStudentForm() {
               value={form.guardianPhone}
               onChange={handleChange}
               className={inputClass}
+            />
+          </div>
+
+          <div className="flex flex-col">
+            <label className={labelClass}>
+              Guardian Email <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="email"
+              name="guardianEmail"
+              placeholder="Guardian Email"
+              value={form.guardianEmail}
+              onChange={handleChange}
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex flex-col">
+            <label className={labelClass}>
+              Guardian Relationship <span className="text-red-500">*</span>
+            </label>
+            <Select
+              options={guardianRelationOptions}
+              value={guardianRelationOptions.find((o) => o.value === form.guardianRelation) ?? null}
+              onChange={(selected) => handleSelectChange("guardianRelation", selected)}
+              placeholder="Select relationship"
+              isClearable
+              styles={customSelectStyles}
             />
           </div>
         </Section>

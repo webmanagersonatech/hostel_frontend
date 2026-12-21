@@ -58,13 +58,13 @@ export default function Modal({
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/50 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={handleBackdropClick}
     >
       {/* Mobile-friendly modal container */}
       <div
         className={`
-          bg-white dark:bg-gray-900 rounded-xl 
+          bg-white dark:bg-gray-900 rounded-2xl 
           ${maxWidthClasses[maxWidth]} w-full 
           shadow-2xl border border-gray-200 dark:border-gray-800 
           overflow-hidden animate-in zoom-in-95 duration-200

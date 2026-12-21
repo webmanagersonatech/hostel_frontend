@@ -60,8 +60,8 @@ export interface PaymentsSummary {
   byYear: { year: string; label: string; students: number; total: number; paid: number; balance: number; pct: number }[];
   dailyTrend: { date: string; amount: number; count: number }[];
   monthlyTrend: { month: string; amount: number; count: number }[];
-  recent: { id: string; studentId: string; name: string; amount: number; mode: PayMode; receiptNo: string; paidAt: string }[];
-  defaulters: { studentId: string; name: string; year: string; total: number; paid: number; balance: number }[];
+  recent: { id: string; studentId: string; name: string; college: string; amount: number; mode: PayMode; receiptNo: string; paidAt: string }[];
+  defaulters: { studentId: string; name: string; college: string; year: string; total: number; paid: number; balance: number }[];
 }
 
 /**
@@ -80,7 +80,9 @@ export interface DashboardData {
     staff: boolean;
     guests: boolean;
   };
-  scope: { hostelId: string; year: string; years: string[]; role: string };
+  scope: { hostelId: string; year: string; years: string[]; role: string; instituteId: string; programId: string; academicYear: string };
+  /** Choices for the College / Academic year filters. */
+  filters: { colleges: { instituteId: string; name: string; shortName: string }[]; programs: { programId: string; instituteId: string; name: string }[]; academicYears: string[] };
   rooms?: {
     total: number;
     /** Working rooms with at least one free bed. */
@@ -128,18 +130,24 @@ export interface DashboardData {
   };
   payments?: PaymentsSummary;
   people: {
-    students?: { active: number; allocated: number; unallocated: number; byYear: { year: string; label: string; count: number }[] };
+    students?: { active: number; vacated: number; vacatedList: { id: string; name: string; studentCode: string; year: string; vacatedAt: string; reason: string }[]; allocated: number; unallocated: number; byYear: { year: string; label: string; count: number }[] };
     staff?: { total: number; active: number; inBed: number };
     guestsInside?: number;
   };
 }
 
-/** One call for the whole dashboard. A super admin (or all-hostel login) can pass a hostelId; `year` ("1".."5") narrows to one year of study. */
-export async function getDashboard(opts: { hostelId?: string; year?: string } = {}): Promise<DashboardData> {
+/**
+ * One call for the whole dashboard. A super admin (or all-hostel login) can pass a hostelId.
+ * `years` ("1".."5"), `instituteIds`, `programIds` and `academicYears` are lists: tick several to see them together.
+ */
+export async function getDashboard(opts: { hostelId?: string; years?: string[]; instituteIds?: string[]; programIds?: string[]; academicYears?: string[] } = {}): Promise<DashboardData> {
   try {
     const params: Record<string, string> = {};
     if (opts.hostelId && opts.hostelId !== "all") params.hostelId = opts.hostelId;
-    if (opts.year && opts.year !== "all") params.year = opts.year;
+    if (opts.years?.length) params.year = opts.years.join(",");
+    if (opts.instituteIds?.length) params.instituteId = opts.instituteIds.join(",");
+    if (opts.programIds?.length) params.programId = opts.programIds.join(",");
+    if (opts.academicYears?.length) params.academicYear = opts.academicYears.join(",");
     return (await api.get("/hostel/dashboard", { params })).data;
   } catch (error: any) {
     throw requestError(error, "Could not load the dashboard.");

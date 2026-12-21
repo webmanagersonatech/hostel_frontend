@@ -199,6 +199,7 @@ export default function FloorMapPage() {
         <div className={`card p-6 transition-opacity ${loading ? "opacity-60" : ""}`}>
           <FloorMapBoard
             data={data}
+            onTransferred={fetchMap}
             emptyText={
               statusFilter === "maintenance"
                 ? "No rooms under maintenance on this floor"

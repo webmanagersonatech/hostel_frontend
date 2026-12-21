@@ -12,6 +12,7 @@ import { listStudents, type Student } from "@/app/lib/request/studentRequest";
 import { occupantsOf, KIND_STYLE } from "@/app/lib/beds";
 import BedPickerDialog from "@/components/BedPickerDialog";
 import { fmtDate, paginate } from "@/app/lib/helpers";
+import ListToolbar from "@/components/ListToolbar";
 import {
   DataTable,
   columnOptionsOf,
@@ -63,6 +64,8 @@ export default function StaffPage() {
   const [open, setOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [shiftFilter, setShiftFilter] = useState("all");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]);
   const [allocs, setAllocs] = useState<Allocation[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
@@ -77,7 +80,7 @@ export default function StaffPage() {
     setLoading(true);
     setError("");
     try {
-      setStaff(await listStaff());
+      setStaff(await listStaff({ ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) })); // joined between the start and end date (India time)
       // Beds are shared with students and guests, so load them to show only free beds.
       const [r, a, g, st] = await Promise.all([
         listRooms().catch(() => []),
@@ -98,7 +101,9 @@ export default function StaffPage() {
 
   useEffect(() => {
     fetchStaff();
-  }, []);
+    setCurrentPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startDate, endDate]);
 
   const filtered = useMemo(
     () =>
@@ -193,6 +198,24 @@ export default function StaffPage() {
         </Link>
 
         <ExportModal open={open} title="Staff" onClose={() => setOpen(false)} data={toExportRows(filtered, fields, columnVisibility)} />
+      </div>
+
+      <ListToolbar
+        module="staff"
+        searchTerm={searchTerm}
+        onSearchChange={(v) => { setSearchTerm(v); setCurrentPage(1); }}
+        searchPlaceholder="Search name, role, phone..."
+        onExport={() => setOpen(true)}
+        filters={[{ ariaLabel: "Shift", value: shiftFilter, onChange: (v) => { setShiftFilter(v); setCurrentPage(1); }, options: [{ value: "all", label: "All shifts" }, { value: "Morning", label: "Morning" }, { value: "Evening", label: "Evening" }, { value: "Night", label: "Night" }] }]}
+      />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">From
+          <input type="date" value={startDate} max={endDate || undefined} onChange={(e) => { setStartDate(e.target.value); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-500">To
+          <input type="date" value={endDate} min={startDate || undefined} onChange={(e) => { setEndDate(e.target.value); }} className="h-10 px-3 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#3a4480]" />
+        </label>
       </div>
 
       {error && <ErrorBox message={error} onRetry={fetchStaff} />}

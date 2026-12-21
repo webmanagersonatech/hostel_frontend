@@ -12,11 +12,13 @@ export default function PageTitle({
 }) {
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <Icon className="w-6 h-6 text-blue-700" />
-        <h1 className="text-2xl font-semibold">{title}</h1>
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/20">
+          <Icon className="h-5 w-5" />
+        </span>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       </div>
-      {subtitle && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
+      {subtitle && <p className="mt-1.5 text-sm text-slate-500 dark:text-gray-400">{subtitle}</p>}
     </div>
   );
 }

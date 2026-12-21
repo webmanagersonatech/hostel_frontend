@@ -26,7 +26,7 @@ export default function StatStrip({
       >
         {items.map((it) => (
           <div key={it.label} className="px-5 py-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">{it.label}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400">{it.label}</p>
             <p
               className={clsx(
                 "mt-0.5 text-[1.7rem] font-semibold leading-tight tabular-nums",

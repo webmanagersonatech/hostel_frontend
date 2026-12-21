@@ -38,9 +38,28 @@ export async function transferBed(allocationId: string, roomId: string, bedNo: n
   }
 }
 
-export async function vacateBed(allocationId: string): Promise<void> {
+/** Fee of the student's current year of study (for the vacate dialog). */
+export interface VacateFee {
+  hasFee: boolean;
+  year: string;
+  total: number;
+  paid: number;
+  balance: number;
+}
+
+export async function vacateCheck(allocationId: string): Promise<VacateFee> {
   try {
-    await api.post(`${HOSTEL}/allocations/${allocationId}/vacate`);
+    return (await api.get(`${HOSTEL}/allocations/${allocationId}/vacate-check`)).data.fee;
+  } catch (error: any) {
+    throw requestError(error, "Could not check the student's fees.");
+  }
+}
+
+/** Vacates the bed. The student becomes inactive (cannot log in). `reason` is optional.
+ *  With fees pending the server refuses unless `force` is true. */
+export async function vacateBed(allocationId: string, reason?: string, force = false): Promise<void> {
+  try {
+    await api.post(`${HOSTEL}/allocations/${allocationId}/vacate`, { reason: (reason ?? "").trim(), force });
   } catch (error: any) {
     throw requestError(error, "Could not vacate the bed.");
   }

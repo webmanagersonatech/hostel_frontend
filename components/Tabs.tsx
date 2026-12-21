@@ -13,7 +13,7 @@ export default function Tabs<T extends string>({
   onChange: (t: T) => void;
 }) {
   return (
-    <div className="flex gap-6 border-b border-gray-200 dark:border-neutral-800" role="tablist">
+    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-200/60 p-1 dark:bg-neutral-800" role="tablist">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -21,10 +21,10 @@ export default function Tabs<T extends string>({
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
           className={clsx(
-            "-mb-px border-b-2 pb-2.5 text-sm font-semibold transition",
+            "whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition",
             value === t.id
-              ? "border-blue-600 text-blue-700"
-              : "border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
+              ? "bg-white text-blue-700 shadow-sm dark:bg-neutral-900"
+              : "text-slate-600 hover:text-slate-900 dark:hover:text-gray-200"
           )}
         >
           {t.label}

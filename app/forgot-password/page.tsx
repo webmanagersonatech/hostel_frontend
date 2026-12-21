@@ -11,7 +11,7 @@ import {
   changePasswordRequest,
 } from "../lib/request/authRequest";
 
-/** Same 3 steps as the CRM: email -> 6-digit code -> new password. */
+/** 3 steps: email -> 6-digit code -> new password. */
 export default function ForgotPasswordPage() {
   const [step, setStep] = useState<number>(1);
   const [email, setEmail] = useState<string>("");

@@ -23,8 +23,12 @@ const YEARS = [
 const inputClass =
   "w-full border border-gray-300 dark:border-gray-700 px-3 py-2 text-sm rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-[#3a4480] disabled:bg-gray-100 disabled:text-gray-500";
 
+const statusMark = (f?: StudentFee) =>
+  !f ? "" : f.approved ? " ✓ approved" : f.rejectReason ? " ✗ sent back" : " ⏳ awaiting approval";
+
 /**
  * Action > Fee Structure on the students page.
+ * A fee saved by an admin needs a super admin's approval before the student sees it or pays on it.
  * The fee is saved per year of study (1st year can differ from 2nd year). The year starts as the student's
  * current year. Pick the hostel fee plan and the sharing (2 share, 3 share ...). The plan's amounts fill in,
  * staff can change them for this student, then Save stores the fee structure on the student.
@@ -50,6 +54,10 @@ export default function StudentFeeStructureDialog({
   const [totalFee, setTotalFee] = useState("");
   const [reason, setReason] = useState("");
 
+  const selectedFee = saved.find((x) => x.year === year);
+  // An approved fee is final.
+  const locked = selectedFee?.approved === true;
+  const canChange = canEdit && !locked;
   const plan = plans.find((p) => p.id === planId);
   const option = plan?.categories.find((c) => c.name === category);
   const total = Number(totalFee) || 0;
@@ -125,7 +133,7 @@ export default function StudentFeeStructureDialog({
     if (adjusted && reason.trim().length < 3) return toast.error("Enter the reason for changing the fee from the plan amount.");
     setSaving(true);
     try {
-      const fee = await saveStudentFee(student.id, {
+      const { fee, message } = await saveStudentFee(student.id, {
         year,
         planId,
         category,
@@ -135,7 +143,7 @@ export default function StudentFeeStructureDialog({
         adjustmentReason: adjusted ? reason.trim() : "",
       });
       setSaved((prev) => [...prev.filter((x) => x.year !== fee.year), fee]);
-      toast.success(`Fee structure saved for ${YEARS.find((y) => y.value === year)?.label}.`);
+      toast.success(message);
       onClose();
     } catch (e: any) {
       toast.error(e.message || "Could not save the fee structure.");
@@ -160,16 +168,24 @@ export default function StudentFeeStructureDialog({
               {YEARS.map((y) => (
                 <option key={y.value} value={y.value}>
                   {y.label}
-                  {saved.some((f) => f.year === y.value) ? " ✓ saved" : ""}
+                  {statusMark(saved.find((f) => f.year === y.value))}
                 </option>
               ))}
             </select>
             <p className="text-xs text-gray-500 mt-1">Each year has its own fee. Saving here only changes the selected year.</p>
+            {selectedFee &&
+              (selectedFee.approved ? (
+                <p className="mt-2 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-800">Approved. This fee is shown to the student and can no longer be edited.</p>
+              ) : selectedFee.rejectReason ? (
+                <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">Sent back: {selectedFee.rejectReason}. Correct it and save again.</p>
+              ) : (
+                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Waiting for a super admin to approve. Until then the student does not see it and no payment can be taken on it. You can still edit it.</p>
+              ))}
           </div>
 
           <div className="flex flex-col">
             <label className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Hostel fee plan</label>
-            <select className={inputClass} value={planId} onChange={(e) => choosePlan(e.target.value)} disabled={!canEdit}>
+            <select className={inputClass} value={planId} onChange={(e) => choosePlan(e.target.value)} disabled={!canChange}>
               <option value="">Select fee plan</option>
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -195,7 +211,7 @@ export default function StudentFeeStructureDialog({
                         type="radio"
                         name="feeOption"
                         checked={category === c.name}
-                        disabled={!canEdit}
+                        disabled={!canChange}
                         onChange={() => chooseOption(c.name)}
                       />
                       <span>
@@ -215,15 +231,15 @@ export default function StudentFeeStructureDialog({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="flex flex-col">
                   <label className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Accommodation fee (₹)</label>
-                  <input type="number" min={0} className={inputClass} value={accommodationFee} disabled={!canEdit} onChange={(e) => changeAccommodation(e.target.value)} />
+                  <input type="number" min={0} className={inputClass} value={accommodationFee} disabled={!canChange} onChange={(e) => changeAccommodation(e.target.value)} />
                 </div>
                 <div className="flex flex-col">
                   <label className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Mess fee (₹)</label>
-                  <input type="number" min={0} className={inputClass} value={messFee} disabled={!canEdit} onChange={(e) => changeMess(e.target.value)} />
+                  <input type="number" min={0} className={inputClass} value={messFee} disabled={!canChange} onChange={(e) => changeMess(e.target.value)} />
                 </div>
                 <div className="flex flex-col">
                   <label className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Total (₹)</label>
-                  <input type="number" min={0} className={inputClass} value={totalFee} disabled={!canEdit} onChange={(e) => setTotalFee(e.target.value)} />
+                  <input type="number" min={0} className={inputClass} value={totalFee} disabled={!canChange} onChange={(e) => setTotalFee(e.target.value)} />
                 </div>
               </div>
               {adjusted && (
@@ -236,7 +252,7 @@ export default function StudentFeeStructureDialog({
                     rows={2}
                     maxLength={500}
                     value={reason}
-                    disabled={!canEdit}
+                    disabled={!canChange}
                     placeholder="e.g. Student stays only 6 months"
                     onChange={(e) => setReason(e.target.value)}
                   />
@@ -252,7 +268,7 @@ export default function StudentFeeStructureDialog({
             <button type="button" onClick={onClose} className="w-full sm:w-auto px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600 transition">
               Close
             </button>
-            {canEdit && (
+            {canChange && (
               <button type="button" onClick={save} disabled={saving} className="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition disabled:opacity-60">
                 {saving ? "Saving..." : "Save Fee Structure"}
               </button>
